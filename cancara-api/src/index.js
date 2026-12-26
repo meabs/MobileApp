@@ -1,0 +1,92 @@
+import { whoIs } from './access.js';
+import { chatRequest, jobRequest, livePass, liveSetup, write } from './gemini.js';
+import { lookup } from './lookup.js';
+import { Problem } from './problem.js';
+
+export { Limiter } from './limiter.js';
+
+const MAX_BODY = 256 * 1024;
+
+async function readBody(request) {
+  const tooBig = new Problem(413, 'too_big', 'That request is too big.');
+  if (Number(request.headers.get('content-length')) > MAX_BODY) throw tooBig;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY) throw tooBig;
+    chunks.push(chunk);
+  }
+  try {
+    const body = JSON.parse(await new Blob(chunks).text());
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch { /* answered below */ }
+  throw new Problem(400, 'bad_request', 'Send a JSON object.');
+}
+
+const limitsOf = (env, live) => ({
+  perMinute: Number(env.PER_MINUTE),
+  perDay: Number(live ? env.LIVE_PER_DAY : env.PER_DAY),
+  allPerDay: Number(live ? env.ALL_LIVE_PER_DAY : env.ALL_PER_DAY),
+});
+// Spoken conversations cost more than written answers, so they are counted apart.
+const limiter = (env, live) => env.LIMITER.get(env.LIMITER.idFromName(live ? 'live' : 'written'));
+
+async function answer(request, env) {
+  const { pathname } = new URL(request.url);
+  const who = await whoIs(request, env);
+  if (request.method === 'GET' && pathname === '/v1/me') {
+    const [left, liveLeft] = await Promise.all([false, true].map((live) => limiter(env, live).left(who, limitsOf(env, live))));
+    return Response.json({ tester: who, left, liveLeft });
+  }
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const named = area === 'jobs' || area === 'lookup';
+  if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
+
+  // Everything is checked before the allowance is used, so a malformed request costs nothing.
+  const body = await readBody(request);
+  const run = {
+    chat: () => { const r = chatRequest(body, env); return () => write(r, env); },
+    jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },
+    live: () => { const s = liveSetup(body, env); return () => livePass(s, env); },
+    lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
+  }[area]();
+  const live = area === 'live';
+  const allowed = await limiter(env, live).take(who, limitsOf(env, live));
+  if (!allowed.ok) {
+    const message = allowed.code === 'slow_down' ? 'That’s a lot at once. Try again in a minute.' : 'Today’s allowance is used up. It starts again at midnight UTC.';
+    throw new Problem(429, allowed.code, message, { 'retry-after': String(allowed.retryAfter) });
+  }
+  return run();
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get('origin');
+    const known = origin && env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).includes(origin);
+    let response;
+    try {
+      // Browsers enforce this; other programs can send any origin, so it is tidiness and not a lock.
+      if (origin && !known) throw new Problem(403, 'wrong_origin', 'This API is only for the Cancara app.');
+      response = request.method === 'OPTIONS' ? new Response(null, { status: 204 }) : await answer(request, env);
+    } catch (e) {
+      if (!(e instanceof Problem)) console.error('Unexpected failure', e?.name);
+      const p = e instanceof Problem ? e : new Problem(503, 'unavailable', 'Something went wrong. Try again.');
+      response = Response.json({ error: { code: p.code, message: p.message } }, { status: p.status, headers: p.headers });
+    }
+    const { headers } = response;
+    headers.set('cache-control', 'no-store');
+    headers.set('x-content-type-options', 'nosniff');
+    headers.set('vary', 'origin');
+    if (known) {
+      headers.set('access-control-allow-origin', origin);
+      headers.set('access-control-expose-headers', 'retry-after');
+      if (request.method === 'OPTIONS') {
+        headers.set('access-control-allow-headers', 'authorization, content-type, x-cancara-client');
+        headers.set('access-control-allow-methods', 'GET, POST');
+        headers.set('access-control-max-age', '86400');
+      }
+    }
+    return response;
+  },
+};

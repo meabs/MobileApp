@@ -1,0 +1,39 @@
+import { DurableObject } from 'cloudflare:workers';
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** Counts requests in one place, so the limits hold whichever Cloudflare location a phone reaches. */
+export class Limiter extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID');
+  }
+
+  count(key) {
+    return this.sql.exec('SELECT n FROM hits WHERE k = ?', key).toArray()[0]?.n ?? 0;
+  }
+
+  /** Takes one request from the tester's allowance, or says why not. A refused request costs nothing. */
+  take(who, { perMinute, perDay, allPerDay }, now = Date.now()) {
+    if (![perMinute, perDay, allPerDay].every(Number.isFinite)) throw new Error('A limit is not set');
+    const minute = Math.floor(now / MINUTE);
+    const day = Math.floor(now / DAY);
+    const windows = [
+      { key: `m${minute}:${who}`, limit: perMinute, until: (minute + 1) * MINUTE, code: 'slow_down' },
+      { key: `d${day}:${who}`, limit: perDay, until: (day + 1) * DAY, code: 'daily_limit' },
+      { key: `d${day}*`, limit: allPerDay, until: (day + 1) * DAY, code: 'daily_limit' },
+    ];
+    const full = windows.filter((w) => this.count(w.key) >= w.limit).at(-1);
+    if (full) return { ok: false, code: full.code, retryAfter: Math.ceil((full.until - now) / 1000) };
+    this.sql.exec('DELETE FROM hits WHERE until <= ?', now);
+    for (const w of windows) this.sql.exec('INSERT INTO hits VALUES (?, 1, ?) ON CONFLICT (k) DO UPDATE SET n = n + 1', w.key, w.until);
+    return { ok: true };
+  }
+
+  left(who, { perDay, allPerDay }, now = Date.now()) {
+    const day = Math.floor(now / DAY);
+    return Math.max(0, Math.min(perDay - this.count(`d${day}:${who}`), allPerDay - this.count(`d${day}*`)));
+  }
+}
