@@ -25,6 +25,18 @@ That is why pictures stop at 300,000 characters of base64, and why the app shoul
 
 `npm run cpu` measures each kind of request locally and reads higher, because it includes the local runtime's own work. If long chats ever go over, the $5 a month plan removes the problem.
 
+## The test bank
+Read-only, through [TrueLayer](https://docs.truelayer.com)'s sandbox, which holds made-up accounts. The sandbox addresses are fixed in `src/banks.js`, and a client ID that doesn't start with `sandbox-` leaves it switched off. So does a missing key: without `TRUELAYER_CLIENT_ID`, `TRUELAYER_CLIENT_SECRET` and `BANK_SEAL` the routes answer 404.
+
+- **Nothing is stored here.** The app keeps a "link": TrueLayer's refresh token, encrypted with `BANK_SEAL` and tied to the tester. Changing `BANK_SEAL` ends every link.
+- **The way back has no pass**, because TrueLayer's page sends the browser there. It calls nobody, and only opens `cancara-native://bank`, for a sign-in started here in the last ten minutes. Another app could claim that address, but the code it carries can't be used without the pass of the tester who started.
+- **Less is passed on.** Account numbers, sort codes, IBANs and running balances are dropped, and long numbers in payment descriptions are hidden. Bodies are never logged.
+- **Processor time.** At most 5 accounts and 50 payments each. Reading 3 accounts with 500 payments each measured 17 to 19 ms locally, against 8 ms for a chat turn that takes about 2.4 ms live. Most of it is the number of calls, not the encryption or the lists. Check Cloudflare's own figures after deploying.
+- **Not tried with TrueLayer itself yet.** The tests use a stand-in built from its documentation. That does not say what the browser brings back after a cancelled sign-in, whether refresh tokens change on each use, or which token its delete call takes; the code allows for either on the first two and sends the access token for the third.
+- TrueLayer suggests its version 3 for new work. This uses version 1, which is simpler and whose documentation has the test bank.
+
+In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v1/banks/back` as a redirect URI.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

@@ -8,3 +8,7 @@ FCA_REGISTER_EMAIL=
 FCA_REGISTER_KEY=
 # The two browser addresses are for development only.
 ALLOWED_ORIGINS=capacitor://localhost,https://localhost,http://localhost:5173,http://localhost:8130
+# The test bank, from a sandbox app in TrueLayer's Console. BANK_SEAL is any long random text.
+TRUELAYER_CLIENT_ID=
+TRUELAYER_CLIENT_SECRET=
+BANK_SEAL=
