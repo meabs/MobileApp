@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cancara-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // No logs of requests, so nobody's questions are kept. CPU time still shows in the dashboard's metrics.
+  "observability": { "enabled": false },
+  // One address only: no separate preview copies of each version.
+  "workers_dev": true,
+  "preview_urls": false,
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Limiter"] }],
+  "vars": {
+    // Public: it is inside the app. The tester's code is what lets someone in.
+    "CLIENT_ID": "cancara-poc-1",
+    // In order of preference. The next answers when one is overloaded.
+    "TEXT_MODELS": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+    "LIVE_MODEL": "gemini-3.8-live",
+    "VOICE": "Kore",
+    "ALLOWED_ORIGINS": "capacitor://localhost,https://localhost",
+    // "on" adds the FCA Register and Handbook lookups. They need FCA_REGISTER_EMAIL and FCA_REGISTER_KEY.
+    "FCA_LOOKUPS": "off",
+    "PER_MINUTE": "30",
+    "PER_DAY": "300",
+    "ALL_PER_DAY": "1000",
+    "LIVE_PER_DAY": "30",
+    "ALL_LIVE_PER_DAY": "100"
+  },
+  "secrets": { "required": ["GEMINI_API_KEY", "TESTERS"] }
+}

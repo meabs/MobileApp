@@ -1,0 +1,54 @@
+import { fileURLToPath } from 'node:url';
+import { createTestHarness } from 'wrangler';
+import { hashCode } from '../src/access.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+export const CODE = 'ABCD-EFGH-JKMN-PQRS';
+export const OTHER = 'WXYZ-2345-6789-ABCD';
+export const CLIENT = 'cancara-poc-1';
+export const HEADERS = { 'x-cancara-client': CLIENT, authorization: `Bearer ${CODE}` };
+
+// The Worker's outside calls come through this process's fetch. Only calls to the Worker itself are let through.
+const realFetch = globalThis.fetch;
+let active = null;
+globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  if (new URL(request.url).hostname === '127.0.0.1') return realFetch(input, init);
+  const call = { url: request.url, headers: Object.fromEntries(request.headers), body: request.method === 'POST' ? JSON.parse(await request.text()) : null };
+  active.calls.push(call);
+  return active.outside(call, active.calls.length);
+};
+
+/** Runs the built Worker in Cloudflare's own runtime. Its outside calls go to `outside`, never to the internet. */
+export async function start({ outside = () => new Response('unexpected call', { status: 599 }), env = {} } = {}) {
+  const server = createTestHarness({
+    root,
+    workers: [{
+      configPath: './wrangler.jsonc',
+      prebuiltWorkerDir: './dist',
+      vars: { TEXT_MODELS: 'test-text, test-spare', LIVE_MODEL: 'test-live' },
+      // Set here so that nothing from a developer's own .dev.vars is used.
+      secrets: {
+        ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '',
+        TESTERS: JSON.stringify({ [await hashCode(CODE)]: 'garry', [await hashCode(OTHER)]: 'sam' }), ...env,
+      },
+    }],
+  });
+  const url = String((await server.listen()).url).replace(/\/$/, '').replace('localhost', '127.0.0.1');
+  const worker = { url, outside, calls: [], stop: () => server.close() };
+  worker.send = (path, { body, headers = HEADERS, method = body === undefined ? 'GET' : 'POST' } = {}) => {
+    active = worker;
+    return realFetch(url + path, { method, headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  };
+  active = worker;
+  return worker;
+}
+
+const part = (parts, finishReason) => ({ candidates: [{ content: { role: 'model', parts }, ...(finishReason && { finishReason }) }] });
+
+/** Gemini's answer as server-sent events, cut into awkward pieces the way a phone connection would. */
+export function streamed(parts, finish = 'STOP', piece = 23) {
+  const events = [...parts.map((p) => part([p])), part([], finish)];
+  const bytes = new TextEncoder().encode(events.map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`).join(''));
+  return new Response(new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += piece) c.enqueue(bytes.slice(i, i + piece)); c.close(); } }), { headers: { 'content-type': 'text/event-stream', 'x-account': 'private' } });
+}

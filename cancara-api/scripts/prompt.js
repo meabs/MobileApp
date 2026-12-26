@@ -1,0 +1,35 @@
+// Builds private/chat.md, the chat prompt, from the app's own files. It stays out of the repository, which is public.
+//   npm run prompt -- /path/to/cancara     --ensure: use the sample if there is none     --check: is the real one there?
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const out = join(root, 'private/chat.md');
+const sample = join(root, 'prompts/chat.sample.md');
+const stop = (message) => { console.error(message); process.exit(1); };
+const [arg] = process.argv.slice(2);
+
+if (arg === '--ensure') {
+  mkdirSync(join(root, 'private'), { recursive: true });
+  if (!existsSync(out)) { copyFileSync(sample, out); console.log('Using the sample chat prompt.'); }
+} else if (arg === '--check') {
+  if (!existsSync(out) || readFileSync(out, 'utf8') === readFileSync(sample, 'utf8')) stop('The real chat prompt is missing. Run: npm run prompt -- /path/to/cancara');
+  console.log('The real chat prompt is in place.');
+} else {
+  if (!arg) stop('Say where the app is: npm run prompt -- /path/to/cancara');
+  const src = existsSync(join(arg, 'src/instructions.md')) ? join(arg, 'src') : arg;
+  const kit = JSON.parse(readFileSync(join(src, 'kit.json'), 'utf8'));
+  const text = `${readFileSync(join(src, 'instructions.md'), 'utf8').trim()}
+
+# The blocks
+${kit.blocks}
+- **combine**: one sum between two figures: a, b and op (add, subtract, times, divide, share, months_to_cover). a and b can be facts such as "m.pay_new".
+
+${kit.library}
+`;
+  if (/lloyds/i.test(text)) stop('That prompt mentions Lloyds. Use the app’s cleaned files.');
+  mkdirSync(join(root, 'private'), { recursive: true });
+  writeFileSync(out, text);
+  console.log(`Wrote private/chat.md, ${text.length} characters.`);
+}

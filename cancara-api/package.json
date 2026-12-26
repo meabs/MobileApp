@@ -1,0 +1,24 @@
+{
+  "name": "cancara-api",
+  "version": "0.1.0",
+  "description": "The Cloudflare Worker that the Cancara app talks to",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prompt": "node scripts/prompt.js",
+    "tester": "node scripts/tester.js",
+    "ensure": "node scripts/prompt.js --ensure",
+    "build": "npm run -s ensure && wrangler deploy --dry-run --outdir dist",
+    "dev": "npm run -s ensure && wrangler dev",
+    "test": "npm run -s build && node --test \"test/*.test.js\"",
+    "live": "node scripts/live.js",
+    "cpu": "npm run -s build && node scripts/cpu.js",
+    "ready": "node scripts/prompt.js --check"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

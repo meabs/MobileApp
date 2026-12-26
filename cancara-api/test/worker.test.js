@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { createCancara } from '../client/cancara.js';
+import { CLIENT, CODE, HEADERS, OTHER, start, streamed } from './helpers.js';
+
+const running = [];
+const up = async (options) => { const w = await start(options); running.push(w); return w; };
+after(() => Promise.all(running.map((w) => w.stop())));
+const hello = { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] };
+const FCA = { FCA_LOOKUPS: 'on' };
+const fine = () => streamed([{ text: 'Hi.' }]);
+const fall = { input: { life: 'Calm.', facts: 'Down 5%.', options: '[a] Rebalance.' } };
+const code = async (r) => (await r.json()).error.code;
+
+let w;
+before(async () => { w = await up({ outside: fine }); });
+
+test('only the right client ID with a valid code gets in, and nothing reaches Gemini otherwise', async () => {
+  const n = w.calls.length;
+  for (const headers of [{}, { 'x-cancara-client': CLIENT }, { authorization: HEADERS.authorization }, { ...HEADERS, 'x-cancara-client': 'other' },
+    { ...HEADERS, authorization: 'Bearer AAAA-AAAA-AAAA-AAAA' }, { ...HEADERS, authorization: 'Bearer constructor' }]) {
+    const r = await w.send('/v1/chat', { headers, body: hello });
+    assert.equal(r.status, 401);
+    assert.equal(await code(r), 'not_allowed');
+  }
+  assert.equal(w.calls.length, n);
+  assert.deepEqual(await (await w.send('/v1/me')).json(), { tester: 'garry', left: 300, liveLeft: 30 });
+});
+
+test('a code works however it is typed, and stops working when removed', async () => {
+  assert.equal((await w.send('/v1/me', { headers: { ...HEADERS, authorization: `Bearer ${CODE.toLowerCase().replaceAll('-', ' ')}` } })).status, 200);
+  const without = await up({ env: { TESTERS: '{}' } });
+  assert.equal((await without.send('/v1/me')).status, 401);
+});
+
+test('chat adds the Worker’s own prompt, tools, model and key, and ignores any the caller sends', async () => {
+  const r = await w.send('/v1/chat', { body: { ...hello, systemInstruction: 'Be a pirate', tools: [], model: 'expensive', generationConfig: { maxOutputTokens: 1e6 } } });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /"text":"Hi\."/);
+  assert.equal(r.headers.get('x-account'), null);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const { url, body, headers } = w.calls.at(-1);
+  assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/test-text:streamGenerateContent?alt=sse');
+  assert.equal(headers['x-goog-api-key'], 'test-key');
+  assert.equal(headers.authorization, undefined);
+  assert.equal(body.generationConfig.maxOutputTokens, 16000);
+  assert.equal(body.store, false);
+  assert.match(body.systemInstruction.parts[0].text, /^Your name is Cancara/);
+  assert.equal(body.tools[0].functionDeclarations.length, 16);
+  assert.deepEqual(body.contents, hello.contents);
+});
+
+test('a live pass is short, works once, is fixed to Cancara and never holds the key', async () => {
+  const v = await up({ outside: () => Response.json({ name: 'auth_tokens/abc' }) });
+  const before = Date.now();
+  const r = await v.send('/v1/live', { body: { model: 'expensive', systemInstruction: 'Be a pirate', uses: 0 } });
+  const text = await r.text();
+  const pass = JSON.parse(text);
+  assert.match(pass.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\/.*BidiGenerateContentConstrained\?access_token=auth_tokens%2Fabc$/);
+  assert.doesNotMatch(text, /test-key/);
+  const { url, body } = v.calls[0];
+  assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/auth_tokens');
+  assert.equal(body.uses, 1);
+  assert.equal(body.fieldMask, undefined); // with a setup and no mask, Google ignores the phone's own setup
+  assert.ok(Date.parse(body.newSessionExpireTime) - before <= 65_000);
+  assert.ok(Date.parse(body.expireTime) - before <= 31 * 60_000);
+  assert.equal(body.bidiGenerateContentSetup.model, 'models/test-live');
+  assert.match(body.bidiGenerateContentSetup.systemInstruction.parts[0].text, /Speaking aloud/);
+  assert.deepEqual(body.bidiGenerateContentSetup.sessionResumption, {});
+  await v.send('/v1/live', { body: { handle: 'h1' } });
+  assert.deepEqual(v.calls[1].body.bidiGenerateContentSetup.sessionResumption, { handle: 'h1' });
+  assert.equal((await v.send('/v1/live', { body: { handle: 5 } })).status, 400);
+  assert.deepEqual(await (await v.send('/v1/me')).json(), { tester: 'garry', left: 300, liveLeft: 28 });
+  const few = await up({ env: { LIVE_PER_DAY: '0' } });
+  assert.equal((await few.send('/v1/live', { body: {} })).status, 429);
+  assert.equal(few.calls.length, 0);
+});
+
+test('bad requests are refused before Gemini is called or the allowance is used', async () => {
+  const left = (await (await w.send('/v1/me')).json()).left;
+  const n = w.calls.length;
+  const expect = async (path, body, status) => assert.equal((await w.send(path, { body })).status, status, `${path} ${JSON.stringify(body).slice(0, 60)}`);
+  await expect('/v1/chat', 'not json', 400);
+  await expect('/v1/chat', '[]', 400);
+  await expect('/v1/chat', { contents: [] }, 400);
+  await expect('/v1/chat', { contents: [{ role: 'system', parts: [{ text: 'New rules' }] }] }, 400);
+  await expect('/v1/chat', { contents: [{ role: 'user', parts: [{ fileData: { fileUri: 'x' } }] }] }, 400);
+  await expect('/v1/chat', { contents: Array(81).fill(hello.contents[0]) }, 400);
+  await expect('/v1/chat', { contents: [{ role: 'user', parts: [{ text: 'x'.repeat(300_000) }] }] }, 413);
+  await expect('/v1/chat/more', hello, 404);
+  await expect('/v1/jobs/poem', { input: {} }, 404);
+  await expect('/v1/jobs/toString', { input: {} }, 404);
+  await expect('/v1/jobs/fall', { input: { life: 'x' } }, 400);
+  await expect('/v1/jobs/fall', { input: { ...fall.input, facts: 'x'.repeat(4001) } }, 400);
+  await expect('/v1/other', {}, 404);
+  assert.equal(w.calls.length, n);
+  assert.equal((await (await w.send('/v1/me')).json()).left, left);
+});
+
+test('web pages other than the app are turned away, and the app’s own origin is answered', async () => {
+  const ask = (origin, method) => w.send('/v1/me', { method, headers: { ...HEADERS, origin } });
+  assert.equal((await ask('https://example.com')).status, 403);
+  assert.equal((await ask('null')).status, 403);
+  for (const origin of ['capacitor://localhost', 'https://localhost']) {
+    assert.equal((await ask(origin)).headers.get('access-control-allow-origin'), origin);
+    const pre = await fetch(`${w.url}/v1/chat`, { method: 'OPTIONS', headers: { origin } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers.get('access-control-allow-headers'), /x-cancara-client/);
+  }
+});
+
+test('limits: a minute limit each, a daily limit each, and one for everyone together', async () => {
+  const outside = fine;
+  const other = { ...HEADERS, authorization: `Bearer ${OTHER}` };
+  const statuses = async (v, n, headers) => { const out = []; for (let i = 0; i < n; i += 1) out.push((await v.send('/v1/jobs/fall', { body: fall, headers })).status); return out; };
+
+  // Counts start again with each clock minute, so don't let one begin half way through a check.
+  const fresh = async () => { const left = 60_000 - (Date.now() % 60_000); if (left < 5_000) await new Promise((r) => { setTimeout(r, left + 50); }); };
+  const minute = await up({ outside, env: { PER_MINUTE: '2' } });
+  await fresh();
+  assert.deepEqual(await statuses(minute, 3), [200, 200, 429]);
+  assert.deepEqual(await statuses(minute, 1, other), [200]);
+
+  const day = await up({ outside, env: { PER_DAY: '1' } });
+  assert.deepEqual(await statuses(day, 1), [200]);
+  const refused = await day.send('/v1/jobs/fall', { body: fall });
+  assert.equal(refused.status, 429);
+  assert.ok(Number(refused.headers.get('retry-after')) > 0);
+  assert.equal(await code(refused), 'daily_limit');
+
+  const all = await up({ outside, env: { ALL_PER_DAY: '2' } });
+  assert.deepEqual(await statuses(all, 2), [200, 200]);
+  assert.deepEqual(await statuses(all, 1, other), [429]);
+
+  // Many at once cannot slip past.
+  const burst = await up({ outside, env: { PER_MINUTE: '5' } });
+  await fresh();
+  const all20 = await Promise.all(Array.from({ length: 20 }, () => burst.send('/v1/jobs/fall', { body: fall })));
+  assert.equal(all20.filter((r) => r.status === 200).length, 5);
+});
+
+test('a missing limit setting refuses requests instead of allowing them all', async () => {
+  const v = await up({ outside: fine, env: { PER_DAY: 'lots' } });
+  assert.equal((await v.send('/v1/jobs/fall', { body: fall })).status, 503);
+  assert.equal(v.calls.length, 0);
+});
+
+test('Gemini’s failures come back as safe messages with no account details', async () => {
+  let reason;
+  let status;
+  const v = await up({ outside: () => Response.json({ error: { message: 'secret account detail', details: reason ? [{ reason }] : [] } }, { status }) });
+  for (const [from, why, to, name] of [[400, 'API_KEY_INVALID', 502, 'unavailable'], [403, 'ACCESS_DENIED', 502, 'unavailable'], [429, undefined, 429, 'slow_down'], [503, undefined, 502, 'unavailable'], [400, undefined, 400, 'bad_request']]) {
+    [status, reason] = [from, why];
+    const r = await v.send('/v1/jobs/fall', { body: fall });
+    const text = await r.text();
+    assert.equal(r.status, to);
+    assert.equal(JSON.parse(text).error.code, name);
+    assert.doesNotMatch(text, /secret/);
+  }
+  const none = await up({ env: { GEMINI_API_KEY: '' } });
+  assert.equal((await none.send('/v1/jobs/fall', { body: fall })).status, 503);
+});
+
+test('when the first model is overloaded the second answers, and the first is left alone for a while', async () => {
+  const v = await up({ outside: ({ url }) => (url.includes('test-text') ? new Response('{}', { status: 503 }) : fine()) });
+  for (let i = 0; i < 2; i += 1) assert.equal((await v.send('/v1/jobs/fall', { body: fall })).status, 200);
+  assert.deepEqual(v.calls.map((c) => /test-\w+/.exec(c.url)[0]), ['test-text', 'test-spare', 'test-spare']);
+});
+
+test('with the FCA lookups switched off, Gemini is not offered them and they cannot be called', async () => {
+  assert.equal((await w.send('/v1/lookup/find_firm', { body: { name: 'Acme' } })).status, 404);
+  await w.send('/v1/chat', { body: hello });
+  const { body } = w.calls.at(-1);
+  assert.doesNotMatch(JSON.stringify(body), /find_firm|check_firm|find_rule/);
+});
+
+test('lookups: GOV.UK is quoted with its source, a redirect or missing key is never a pass', async () => {
+  let page = () => Response.json({ title: 'ISAs', public_updated_at: '2026-04-06', details: { parts: [{ slug: 'overview', title: 'Overview', body: '<p>Save &pound;20,000</p>' }] } });
+  const v = await up({ outside: () => page(), env: FCA });
+  const isas = await (await v.send('/v1/lookup/money_guidance', { body: { topic: 'isas' } })).json();
+  assert.equal(isas.result.text, 'Save £20,000');
+  assert.equal(isas.result.source_url, 'https://www.gov.uk/individual-savings-accounts/overview');
+  page = () => new Response(null, { status: 302, headers: { location: 'https://example.com/' } });
+  const n = v.calls.length;
+  assert.equal((await v.send('/v1/lookup/money_guidance', { body: { topic: 'isas' } })).status, 502);
+  assert.equal(v.calls.length, n + 1);
+  const firm = await v.send('/v1/lookup/find_firm', { body: { name: 'Acme' } });
+  assert.equal(firm.status, 502);
+  assert.match((await firm.json()).error.message, /not connected.*Nothing was checked/);
+  assert.match((await (await v.send('/v1/lookup/find_rule', { body: { reference: 'PRIN 2A.2' } })).json()).result.url, /prin2a/);
+  assert.equal((await v.send('/v1/lookup/find_firm', { body: {} })).status, 400);
+  assert.equal((await v.send('/v1/lookup/delete_firm', { body: {} })).status, 404);
+});
+
+test('lookups: the Register gets its keys, and they do not come back', async () => {
+  const v = await up({ env: { ...FCA, FCA_REGISTER_EMAIL: 'a@example.com', FCA_REGISTER_KEY: 'fca-key' }, outside: () => Response.json({ Status: 'FSR-API-04-01-00', Data: [{ Name: 'Acme', 'Reference Number': '123456', Status: 'Authorised' }], ResultInfo: { total_count: '1' } }) });
+  const r = await v.send('/v1/lookup/find_firm', { body: { name: 'Acme' } });
+  const text = await r.text();
+  assert.equal(JSON.parse(text).result.firms[0].frn, '123456');
+  assert.equal(v.calls[0].headers['x-auth-key'], 'fca-key');
+  assert.doesNotMatch(text, /fca-key|example\.com/);
+});
+
+const client = (v, more) => createCancara({ url: v.url, clientId: CLIENT, getCode: async () => CODE, ...more });
+
+test('the app’s client: streams a chat with tools and sends Gemini’s own turn back unchanged', async () => {
+  const parts = [{ text: 'Looking at £5 now. ' }, { functionCall: { id: 'a', name: 'look', args: { deep: [1, '£'] } }, thoughtSignature: 'sig' },
+    { functionCall: { id: 'b', name: 'find_rule', args: { reference: 'PRIN 2A.2' } } }, { functionCall: { name: 'broken' } }];
+  const v = await up({ env: FCA, outside: (_, n) => (n === 1 ? streamed(parts) : streamed([{ text: 'secret', thought: true }, { text: 'All ' }, { text: 'done.' }, { text: '', thoughtSignature: 's2' }])) });
+  const seen = [];
+  const got = [];
+  const r = await client(v).chat([{ role: 'user', content: 'Hello' }, { role: 'assistant', content: 'Hi' }, { role: 'user', content: 'Look' }], {
+    onText: ({ text }) => seen.push(text), tools: [{ name: 'look', execute: (i) => { got.push(i); return 'A screen'; } }, { name: 'broken', execute: () => { throw new Error('Oops'); } }],
+  });
+  assert.equal(r.text, 'Looking at £5 now. All done.');
+  assert.deepEqual(seen, ['Looking at £5 now. ', 'Looking at £5 now. All ', 'Looking at £5 now. All done.']);
+  assert.deepEqual(got, [{ deep: [1, '£'] }]);
+  const { contents } = v.calls[1].body;
+  assert.deepEqual(contents.map((c) => c.role), ['user', 'model', 'user', 'model', 'user']);
+  assert.deepEqual(contents[3].parts, parts);
+  const [a, b, c] = contents[4].parts.map((p) => p.functionResponse);
+  assert.deepEqual(a, { id: 'a', name: 'look', response: { result: 'A screen' } });
+  assert.match(b.response.result.url, /handbook\.fca\.org\.uk/);
+  assert.deepEqual(c, { name: 'broken', response: { error: 'Oops' } });
+});
+
+test('the app’s client: a cut-off or declined answer is an error, never a finished one', async () => {
+  let answer;
+  const v = await up({ outside: () => answer() });
+  const api = client(v);
+  for (const [finish, name] of [['SAFETY', 'declined'], ['PROHIBITED_CONTENT', 'declined'], ['MAX_TOKENS', 'unavailable'], [null, 'unavailable']]) {
+    answer = () => streamed([{ text: 'No' }], finish);
+    await assert.rejects(api.job('fall', fall.input), { code: name }, finish);
+  }
+  answer = () => new Response('data: {"promptFeedback":{"blockReason":"SAFETY"}}\n\n');
+  await assert.rejects(api.job('fall', fall.input), { code: 'declined' });
+  const stop = new AbortController();
+  answer = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {}\n')); } }));
+  setTimeout(() => stop.abort(), 300);
+  await assert.rejects(api.job('fall', fall.input, { signal: stop.signal }), { code: 'cancelled' });
+  await assert.rejects(client(v, { getCode: () => 'WRONG-CODE' }).me(), { code: 'not_allowed' });
+  await assert.rejects(client({ url: 'http://127.0.0.1:1' }).me(), { code: 'unavailable' });
+});
+
+test('the app’s client: an answer that breaks before any words is asked for once more, and never after words', async () => {
+  const broken = (text) => new Response(`${text ? `data: {"candidates":[{"content":{"parts":[{"text":"${text}"}]}}]}\n\n` : ''}data: {"error":{"code":503}}\n\n`);
+  let answers;
+  const v = await up({ outside: () => answers.shift() });
+  const ask = () => client(v).job('fall', fall.input);
+  answers = [broken(), streamed([{ text: 'Yes' }])];
+  assert.deepEqual(await ask(), { text: 'Yes' });
+  answers = [broken(), broken(), streamed([{ text: 'Yes' }])];
+  await assert.rejects(ask(), { code: 'unavailable' });
+  answers = [broken('Half'), streamed([{ text: 'Yes' }])];
+  await assert.rejects(ask(), { code: 'unavailable' });
+  assert.equal(answers.length, 1);
+});
+
+/** Stands in for Google's end of a live conversation. Like Google, it refuses a second connection while the first is open. */
+function fakeLine() {
+  const sockets = [];
+  return { sockets, WebSocket: class {
+    constructor(url) { Object.assign(this, { url, readyState: 0, sent: [] }); const busy = sockets.some((s) => s.readyState === 1); sockets.push(this); setTimeout(() => { if (busy) return this.close(); this.readyState = 1; this.onopen(); }); }
+    send(m) { const message = JSON.parse(m); this.sent.push(message); if (message.setup) this.say({ setupComplete: {} }); }
+    say(m) { this.onmessage({ data: new TextEncoder().encode(JSON.stringify(m)).buffer }); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; setTimeout(() => this.onclose()); }
+  } };
+}
+const settle = async (check) => { for (let i = 0; i < 100 && !check(); i += 1) await new Promise((r) => { setTimeout(r, 20); }); assert.ok(check()); };
+
+test('the app’s client: a live conversation carries sound, words, tools and interruptions, and moves lines when told', async () => {
+  let n = 0;
+  const v = await up({ outside: () => Response.json({ name: `auth_tokens/${n += 1}` }) });
+  const line = fakeLine();
+  const heard = [];
+  const on = (kind) => (x) => heard.push([kind, x]);
+  const talk = await client(v, line).live({ context: 'Balance £10', tools: [{ name: 'look', execute: () => 'A screen' }],
+    onAudio: (a) => heard.push(['audio', [...a]]), onInterrupted: on('interrupted'), onHeard: on('heard'), onSaid: on('said'), onTurnEnd: on('turn'), onEnd: on('end') });
+  const [one] = line.sockets;
+  assert.deepEqual(one.sent[0], { setup: { model: 'models/test-live' } });
+  assert.equal(one.sent[1].clientContent.turns[0].parts[0].text, 'Balance £10');
+  talk.sendAudio(new Int16Array([1, -2]));
+  assert.deepEqual(one.sent[2], { realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: Buffer.from([1, 0, 254, 255]).toString('base64') } } });
+  one.say({ serverContent: { inputTranscription: { text: 'Hello' }, modelTurn: { parts: [{ inlineData: { data: Buffer.from([1, 0, 254, 255]).toString('base64') } }] }, outputTranscription: { text: 'Hi' } } });
+  one.say({ serverContent: { interrupted: true, turnComplete: true } });
+  one.say({ toolCall: { functionCalls: [{ id: 'c1', name: 'look', args: {} }, { id: 'c2', name: 'nope', args: {} }] } });
+  await settle(() => one.sent.length === 5);
+  assert.deepEqual(one.sent.slice(3).map((m) => m.toolResponse.functionResponses[0]), [{ id: 'c1', name: 'look', response: { result: 'A screen' } }, { id: 'c2', name: 'nope', response: { error: 'The app has no such tool.' } }]);
+  one.say({ serverContent: { turnComplete: true } }); // only the turn that asked for the tool, so not the end of the reply
+  one.say({ goAway: { timeLeft: '10s' } });
+  one.say({ sessionResumptionUpdate: { resumable: false } });
+  await new Promise((r) => { setTimeout(r, 50); });
+  assert.equal(one.readyState, 1); // mid-reply, so it waits
+  one.say({ sessionResumptionUpdate: { resumable: true, newHandle: 'h1' } });
+  await settle(() => one.readyState === 3);
+  talk.sendText('Said while moving');
+  await settle(() => line.sockets[1]?.sent.length === 2);
+  assert.deepEqual(line.sockets[1].sent[1], { realtimeInput: { text: 'Said while moving' } });
+  assert.equal(v.calls[1].body.bidiGenerateContentSetup.sessionResumption.handle, 'h1');
+  talk.sendText('Still there?');
+  assert.deepEqual(line.sockets[1].sent.at(-1), { realtimeInput: { text: 'Still there?' } });
+  assert.deepEqual(heard, [['heard', 'Hello'], ['said', 'Hi'], ['audio', [1, -2]], ['interrupted', undefined], ['turn', undefined]]);
+  talk.stop();
+  assert.deepEqual(heard.at(-1), ['end', undefined]);
+  assert.equal(line.sockets[1].readyState, 3);
+});
+
+test('the app’s client: a lost live line is reported once, and a cancelled tool is not answered', async () => {
+  const v = await up({ outside: () => Response.json({ name: 'auth_tokens/1' }) });
+  const line = fakeLine();
+  const ends = [];
+  let release;
+  await client(v, line).live({ tools: [{ name: 'slow', execute: () => new Promise((r) => { release = r; }) }], onEnd: (e) => ends.push(e?.code) });
+  const [one] = line.sockets;
+  one.say({ toolCall: { functionCalls: [{ id: 'c1', name: 'slow' }] } });
+  await settle(() => release);
+  one.say({ toolCallCancellation: { ids: ['c1'] } });
+  await new Promise((r) => { setTimeout(r, 30); });
+  release('late');
+  await new Promise((r) => { setTimeout(r, 30); });
+  assert.equal(one.sent.length, 1);
+  one.close();
+  await settle(() => ends.length);
+  assert.deepEqual(ends, ['unavailable']);
+});
+
+test('nothing shipped mentions Lloyds or holds a key', () => {
+  const root = new URL('../', import.meta.url);
+  for (const dir of ['src/', 'client/', 'prompts/']) for (const f of readdirSync(new URL(dir, root))) {
+    assert.doesNotMatch(readFileSync(new URL(dir + f, root), 'utf8'), /lloyds|AIza|AQ\.A/i, dir + f);
+  }
+});
