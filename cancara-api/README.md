@@ -37,6 +37,18 @@ Read-only, through [TrueLayer](https://docs.truelayer.com)'s sandbox, which hold
 
 In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v1/banks/back` as a redirect URI.
 
+## Shop prices
+`POST /v1/shops` finds what the same thing costs at other UK shops, through [Parallel's shopping search](https://docs.parallel.ai/shopping-search/shopping-search-quickstart). It needs `SHOP_SEARCH_KEY`, and answers 404 without it.
+
+- **Only the product's name is sent.** The provider's terms let it train on what it receives, so the page price, the shop and anything about the person stay here.
+- **No guesses.** An offer without a price in pounds, a title and an https link is left out. Delivery is always `null`, because the source does not give it. `same` is true only when the title leaves no doubt about the model and size.
+- **Nothing is kept.** The terms do not allow results to be stored, or shown to anyone but the person who asked.
+- **Limits.** 30 searches a day each and 100 for everyone, counted apart from chat. The provider's article gives $5 per 1,000 searches.
+- **Ranking.** The provider does not say whether shops can pay to appear, and its results carry no such mark.
+- **Not tried with the real service yet.** The tests use a stand-in built from its documentation.
+
+Gemini's own Google Search was ruled out: it is paid only for the written models, and [its terms](https://ai.google.dev/gemini-api/terms) do not allow parts of results to be collected or mixed with other content.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

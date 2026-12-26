@@ -54,6 +54,10 @@ const appTools = [
     parametersJsonSchema: {"type":"object","properties":{"bill":{"type":"string","enum":["orbit","bright","car"]}},"required":["bill"]}},
   {name: 'read_paper', description: "After they show you a picture of a bill or letter, records what is printed on it so the app can compare it with their bank. Copy only what you can read and leave out anything you can't.",
     parametersJsonSchema: {"type":"object","properties":{"company":{"type":"string"},"kind":{"type":"string","enum":["bill","letter","fine","other"]},"amount":{"type":"number"},"due":{"type":"string","description":"YYYY-MM-DD"},"reference":{"type":"string"},"says":{"type":"string","description":"What it says, in one plain sentence"},"worry":{"type":"string","description":"Anything that looks like a scam sign, or leave out"}},"required":["company","kind","says"]}},
+  {name: 'compare_price', description: "Finds the same item at other UK shops and works out what it really costs them after delivery and rewards. Only when they ask to compare, or ask whether it is a good price. Put only the product's name in item, never anything about the person.",
+    parametersJsonSchema: {"type":"object","properties":{"item":{"type":"string"},"price":{"type":"number","description":"Pounds, on the page they are looking at"},"delivery":{"type":"number"},"shop":{"type":"string"}},"required":["item"]}},
+  {name: 'my_rewards', description: "Their made-up cards' rewards, unused cashback, points about to expire, and cover they already have.",
+    parametersJsonSchema: {"type":"object","properties":{},"required":[]}},
 ];
 
 const text = { type: 'string' };

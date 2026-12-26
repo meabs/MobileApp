@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
+import { isSame } from '../src/shops.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
@@ -90,7 +91,7 @@ test('chat adds the Worker’s own prompt, tools, model and key, and ignores any
   assert.equal(body.generationConfig.maxOutputTokens, 16000);
   assert.equal(body.store, false);
   assert.match(body.systemInstruction.parts[0].text, /^Your name is Cancara/);
-  assert.equal(body.tools[0].functionDeclarations.length, 26);
+  assert.equal(body.tools[0].functionDeclarations.length, 28);
   assert.deepEqual(body.contents, hello.contents);
 });
 
@@ -528,6 +529,69 @@ test('the test bank is off without its keys, or with a live client', async () =>
     assert.equal(v.calls.length, 0);
   }
   assert.equal((await w.send('/v1/banks/pay', { body: {} })).status, 404);
+});
+
+const offer = (title, price, more) => ({ url: `https://www.shop${price}.co.uk/p`, title, merchant: `Shop ${price}`, price, currency: 'GBP', condition: 'new', availability: 'in_stock', ...more });
+
+test('price search: only the product leaves, and only prices found in pounds at UK shops come back', async () => {
+  const results = [
+    offer('Case for Sony WH-1000XM5', 12.99),
+    offer('Sony WH-1000XM5 Wireless Headphones, Black', 249, { offers: [offer('Sony WH-1000XM5 Headphones', 239.5, { merchant: undefined }), offer('Sony WH-1000XM5', 199, { currency: 'USD' })] }),
+    offer('Sony WH-1000XM4 Headphones', 180), offer('Sony WH-1000XM5 Refurbished', 150), offer('Sony WH-1000XM5', undefined), offer('Sony WH-1000XM5', 230, { url: 'http://insecure.co.uk' }),
+    offer('Sony WH-1000XM5', 231, { url: 'javascript:alert(1)' }), offer('Sony WH-1000XM5', 232, { availability: 'out_of_stock' }), offer('Sony WH-1000XM5', 20), null, {},
+    ...Array.from({ length: 9 }, (_, i) => offer(`Other thing ${i}`, 50 + i)),
+  ];
+  const v = await up({ env: { SHOP_SEARCH_KEY: 'shop-key' }, outside: () => Response.json({ results }) });
+  const r = await v.send('/v1/shops', { body: { item: '  Sony  WH-1000XM5 ', price: 260, shop: 'Secret Shop', balance: 99 } });
+  assert.equal(r.status, 200);
+  const { checked, offers } = await r.json();
+  assert.ok(Math.abs(Date.now() - Date.parse(checked)) < 60_000);
+  assert.equal(offers.length, 6);
+  assert.deepEqual(offers.filter((o) => o.same), [
+    { shop: 'Shop 249', title: 'Sony WH-1000XM5 Wireless Headphones, Black', price: 249, delivery: null, url: 'https://www.shop249.co.uk/p', same: true },
+    { shop: 'shop239.5.co.uk', title: 'Sony WH-1000XM5 Headphones', price: 239.5, delivery: null, url: 'https://www.shop239.5.co.uk/p', same: true }]);
+  assert.deepEqual(offers.map((o) => o.same), [true, true, false, false, false, false]);
+  const [call] = v.calls;
+  assert.equal(call.url, 'https://api.parallel.ai/v1/shopping/search');
+  assert.equal(call.headers['x-api-key'], 'shop-key');
+  assert.deepEqual(call.body, { search_queries: ['Sony WH-1000XM5'], condition: 'new', advanced_settings: { location: 'gb', max_results: 20 } });
+  assert.deepEqual(await (await v.send('/v1/me')).json(), { tester: 'garry', left: 300, liveLeft: 30 });
+});
+
+test('price search: nothing found is an empty list, and a failure is never a price', async () => {
+  let reply = () => Response.json({ results: [] });
+  const v = await up({ env: { SHOP_SEARCH_KEY: 'shop-key', SHOPS_PER_DAY: '5' }, outside: () => reply() });
+  const ask = (body) => v.send('/v1/shops', { body });
+  assert.deepEqual((await (await ask({ item: 'Zorblax 9' })).json()).offers, []);
+  for (const [status, expected] of [[401, 502], [500, 502], [429, 429]]) {
+    reply = () => Response.json({ error: { message: 'shop-key is bad' } }, { status });
+    const r = await ask({ item: 'Zorblax 9' });
+    assert.equal(r.status, expected);
+    assert.doesNotMatch(await r.text(), /shop-key/);
+  }
+  reply = () => Response.json({ odd: true });
+  assert.equal((await ask({ item: 'Zorblax 9' })).status, 502);
+  const n = v.calls.length;
+  for (const body of [{}, { item: '' }, { item: 'x'.repeat(121) }, { item: 'sofa for me@example.com' }, { item: 'sofa', price: '9' }]) assert.equal((await ask(body)).status, 400);
+  assert.equal(await code(await ask({ item: 'Zorblax 9' })), 'daily_limit');
+  assert.equal(v.calls.length, n);
+  assert.equal((await w.send('/v1/shops', { body: { item: 'sofa bed' } })).status, 404); // no key
+});
+
+test('price search: "same" is only for a clear match', () => {
+  for (const [item, title, same] of [
+    ['Apple MacBook Air 13 inch M4 256GB', 'Apple MacBook Air 13" M4 Chip 256 GB - Midnight', true],
+    ['Apple MacBook Air 13 inch M4 256GB', 'Apple MacBook Air 13" M4 512GB', false],
+    ['Apple MacBook Air M4', 'Apple MacBook Air M4 512GB', false],
+    ['Oakley lounge chair, walnut', 'Oakley Lounge Chair in Walnut', true],
+    ['Oakley lounge chair, walnut', 'Oakley Lounge Chair in Oak', false],
+    ['Sony WH-1000XM5', 'Sony WH1000XM5 Headphones', true],
+    ['Sony WH-1000XM5', 'Ear pads compatible with Sony WH-1000XM5', false],
+    ['iPhone 17 case', 'Leather case for iPhone 17', true],
+    ['Hampton 3-seater sofa', 'Hampton 2 Seater Sofa', false],
+    ['sofa', 'Sofa', false],
+  ]) assert.equal(isSame(item, title), same, `${item} | ${title}`);
+  assert.equal(isSame('Sony WH-1000XM5', 'Sony WH-1000XM5', 'used'), false);
 });
 
 test('nothing shipped mentions Lloyds or holds a key', () => {
