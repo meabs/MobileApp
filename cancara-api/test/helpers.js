@@ -28,7 +28,7 @@ export async function start({ outside = () => new Response('unexpected call', { 
     workers: [{
       configPath: './wrangler.jsonc',
       prebuiltWorkerDir: './dist',
-      vars: { TEXT_MODELS: 'test-text, test-spare', LIVE_MODEL: 'test-live' },
+      vars: { TEXT_MODELS: 'test-text, test-spare', LIVE_MODEL: 'test-live', SCREEN_MODEL: 'test-screen' },
       // Set here so that nothing from a developer's own .dev.vars is used.
       secrets: {
         ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '', TRUELAYER_CLIENT_ID: '', TRUELAYER_CLIENT_SECRET: '', BANK_SEAL: '',

@@ -37,6 +37,9 @@ Read-only, through [TrueLayer](https://docs.truelayer.com)'s sandbox, which hold
 
 In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v1/banks/back` as a redirect URI.
 
+## Watching a shared screen
+An option, not used by the app yet. `POST /v1/live` with `{"screen": true}` gives a pass for `SCREEN_MODEL`, which can act when the picture changes without being spoken to. It calls one tool, `report_screen`, and the app decides what is said. Its instructions are short because Google counts them on every turn: with the full ones a turn cost about 30,000 tokens, and the free allowance is reported to be 65,000 a minute. On the free tier Google may use the pictures, so send made-up screens only.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

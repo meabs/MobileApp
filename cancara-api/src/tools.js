@@ -70,5 +70,24 @@ const FCA = [
     parametersJsonSchema: { type: 'object', properties: { reference: text }, required: ['reference'] } },
 ];
 
+/** Only while the screen is shared. The app decides whether anything is said, and gives the words. */
+export const REPORT_SCREEN = {
+  name: 'report_screen',
+  description: 'While the screen is shared, tells the app about a money moment before anything is said about it. The app checks it and returns "say": the exact words to say, or nothing.',
+  parametersJsonSchema: {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['asked_for_money', 'about_to_buy', 'price_or_bill', 'leave_it', 'something_else'], description: 'asked_for_money: a message asks them to pay or send something. about_to_buy: a basket, checkout or payment page. price_or_bill: a bill, or a price for something they pay for regularly. leave_it: they told you to drop the last subject. something_else: they asked you for something that is not about the screen.' },
+      who: { type: 'string', description: 'The person, number, shop or company, as shown' },
+      saved_contact: { type: 'boolean', description: 'Messages only. False when a bare number or address is shown in place of a name' },
+      amount: { type: 'number', description: 'Pounds, only if you can read it' },
+      words: { type: 'string', description: 'The words on the screen that matter, copied exactly. For something_else, what they asked for' },
+      signs: { type: 'array', description: 'Every one that the screen shows, counting earlier messages still in view. new_number: someone they know says this is a new number or phone. safe_account: move money to keep it safe. changed_details: bank details have changed. secrecy: asked not to tell someone. vouchers_or_gold: wants paying in vouchers, jewellery or gold. urgent: today, now, or a deadline. unexpected: a request out of the blue. transfer_only: only takes a bank transfer. leave_marketplace: wants to move off the marketplace\'s own chat.', items: { type: 'string', enum: ['new_number', 'safe_account', 'changed_details', 'secrecy', 'vouchers_or_gold', 'urgent', 'unexpected', 'transfer_only', 'leave_marketplace'] } },
+      clear: { type: 'boolean', description: 'False when any of it was hard to read' },
+    },
+    required: ['kind', 'clear'],
+  },
+};
+
 export const lookupsFor = (env) => (env.FCA_LOOKUPS === 'on' ? [...GUIDANCE, ...FCA] : GUIDANCE);
 export const toolsFor = (env) => [...appTools, ...lookupsFor(env)];

@@ -350,6 +350,24 @@ test('the app’s client: an answer that breaks before any words is asked for on
   assert.equal(answers.length, 1);
 });
 
+test('a shared screen gets its own model, short instructions and one tool, and ordinary voice is unchanged', async () => {
+  const v = await up({ outside: () => Response.json({ name: 'auth_tokens/a' }) });
+  const setup = async (body) => { assert.equal((await v.send('/v1/live', { body })).status, 200); return v.calls.at(-1).body.bidiGenerateContentSetup; };
+  const screen = await setup({ screen: true, handle: 'h1' });
+  assert.equal(screen.model, 'models/test-screen');
+  assert.deepEqual(screen.proactivity, { proactiveVideo: true });
+  assert.equal(screen.realtimeInputConfig.turnCoverage, 'TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO');
+  assert.deepEqual(screen.sessionResumption, { handle: 'h1' });
+  assert.deepEqual(screen.tools[0].functionDeclarations.map((f) => f.name), ['report_screen']);
+  assert.ok(JSON.stringify(screen).length < 8_000); // every turn counts all of it against Google's allowance
+  const voice = await setup({ screen: false });
+  assert.deepEqual(voice, await setup({}));
+  assert.equal(voice.model, 'models/test-live');
+  assert.equal(voice.proactivity, undefined);
+  assert.ok(!voice.tools[0].functionDeclarations.some((f) => f.name === 'report_screen'));
+  assert.equal((await v.send('/v1/live', { body: { screen: 'yes' } })).status, 400);
+});
+
 /** Stands in for Google's end of a live conversation. Like Google, it refuses a second connection while the first is open. */
 function fakeLine() {
   const sockets = [];
