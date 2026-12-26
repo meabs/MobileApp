@@ -45,7 +45,7 @@ npx wrangler secret put TESTERS < private/testers.json # later, when testers cha
 ```
 
 ## Checks
-- `npm test`: 20 tests of the built Worker and the app's client, with made-up Google replies.
+- `npm test`: 19 tests of the built Worker and the app's client, with made-up Google replies.
 - `npm run live`: every call against the real services, with made-up money. Each check has passed on 26 December 2026, though not all in one run: Google's free tier cut one answer off, which the client now asks for again.
 - Moving a live conversation to a new connection was also tried by hand against Google: 0.2 seconds, and it remembered what had been said.
 - **Not tried:** a real Cloudflare deployment, a real phone or microphone, a conversation longer than ten minutes, and the FCA lookups with real keys.
