@@ -13,7 +13,7 @@ A small, read-only MCP server that lets an AI assistant check a UK financial fir
 
 - `npm test` runs against stand-in replies with a made-up firm.
 - **The Register has not been tried live.** Its reply format is taken from the open-source `fca-api` Python client, because the FCA's own documentation could not be opened. Run `npm run live` once you have a key.
-- `npm run live` also checks every GOV.UK page the server reads.
+- **GOV.UK works live.** All 15 pages the server reads were fetched successfully on 26 December 2026. `npm run live` repeats that check.
 
 ## Set up
 
