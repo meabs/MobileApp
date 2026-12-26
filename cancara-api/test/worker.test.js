@@ -95,6 +95,34 @@ test('chat adds the Worker’s own prompt, tools, model and key, and ignores any
   assert.deepEqual(body.contents, hello.contents);
 });
 
+test('the iPhone app gets only the tools it can run, and the first app keeps all of its own', async () => {
+  const v = await up({ outside: ({ url }) => (url.includes('auth_tokens') ? Response.json({ name: 'auth_tokens/x' }) : streamed([{ text: 'Hi.' }])) });
+  const headers = { ...HEADERS, 'x-cancara-client': 'cancara-ios-1' };
+  assert.equal((await v.send('/v1/me', { headers })).status, 200); // the same pass works
+  await v.send('/v1/chat', { body: hello });
+  await v.send('/v1/chat', { body: hello, headers });
+  await v.send('/v1/live', { body: {}, headers });
+  const [first, iphone] = v.calls.map((c) => c.body);
+  const live = v.calls[2].body.bidiGenerateContentSetup;
+  const names = (b) => b.tools[0].functionDeclarations.map((t) => t.name);
+  assert.deepEqual(names(first).filter((n) => !names(iphone).includes(n)).sort(), ['horse_power', 'negotiate', 'open_screen', 'show_futures']);
+  assert.equal(names(iphone).length, 24);
+  assert.ok(names(iphone).includes('money_guidance'));
+  assert.match(JSON.stringify(first.tools), /horse/);
+  assert.doesNotMatch(JSON.stringify(iphone.tools), /horse/);
+  assert.deepEqual(live.tools, iphone.tools);
+  assert.doesNotMatch(live.systemInstruction.parts[0].text, /link is on screen/);
+  assert.match(iphone.systemInstruction.parts[0].text, /never promise to remember/);
+  assert.equal((await v.send('/v1/me', { headers: { ...HEADERS, 'x-cancara-client': 'cancara-ios-2' } })).status, 401);
+
+  const on = await up({ env: { IPHONE_NEW: 'coach, remember, toString' }, outside: () => streamed([{ text: 'Hi.' }]) });
+  await on.send('/v1/chat', { body: hello, headers });
+  await on.send('/v1/chat', { body: hello });
+  assert.deepEqual(names(on.calls[0].body).filter((n) => !names(iphone).includes(n)), ['coach', 'remember']);
+  assert.match(on.calls[0].body.systemInstruction.parts[0].text, /# Coaching[^]*# Remembering\nCall remember/);
+  assert.deepEqual(on.calls[1].body, first); // the first app never changes
+});
+
 test('a live pass is short, works once, is fixed to Cancara and never holds the key', async () => {
   const v = await up({ outside: () => Response.json({ name: 'auth_tokens/abc' }) });
   const before = Date.now();

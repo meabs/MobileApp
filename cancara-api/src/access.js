@@ -16,8 +16,12 @@ const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+',
 const sign = async (env, message) => base64url(new Uint8Array(await crypto.subtle.sign('HMAC', await key(env), text(message))));
 const about = (name, code) => text(`pass|${name}|${code}`);
 
+/** Which app is calling. Its ID is public, so this picks the right instructions and is not a lock. */
 export function checkClient(request, env) {
-  if (!env.CLIENT_ID || request.headers.get('x-cancara-client') !== env.CLIENT_ID) throw new Problem(401, 'not_allowed', 'This API is only for the Cancara app.');
+  const id = request.headers.get('x-cancara-client');
+  if (id && id === env.IPHONE_CLIENT_ID) return 'iphone';
+  if (id && id === env.CLIENT_ID) return 'first';
+  throw new Problem(401, 'not_allowed', 'This API is only for the Cancara app.');
 }
 
 /** One connection. A home or phone network owns a whole /64 of IPv6 addresses, so those count as one. */
