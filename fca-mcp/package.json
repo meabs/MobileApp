@@ -1,0 +1,22 @@
+{
+  "name": "uk-money-facts-mcp",
+  "version": "0.1.0",
+  "description": "Read-only MCP server for UK firm checks, FCA Handbook references and official money guidance",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "uk-money-facts-mcp": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "live": "node scripts/live.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}
