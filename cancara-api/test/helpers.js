@@ -30,6 +30,7 @@ export async function start({ outside = () => new Response('unexpected call', { 
       // Set here so that nothing from a developer's own .dev.vars is used.
       secrets: {
         ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '',
+        PASS_KEY: 'test-pass-key', TESTER_GARRY: '482913', TESTER_SAM: '007341',
         TESTERS: JSON.stringify({ [await hashCode(CODE)]: 'garry', [await hashCode(OTHER)]: 'sam' }), ...env,
       },
     }],

@@ -1,4 +1,4 @@
-import { whoIs } from './access.js';
+import { checkClient, pair, whoIs } from './access.js';
 import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
@@ -41,6 +41,10 @@ const limiter = (env, live) => env.LIMITER.get(env.LIMITER.idFromName(live ? 'li
 
 async function answer(request, env) {
   const { pathname } = new URL(request.url);
+  checkClient(request, env);
+  if (request.method === 'POST' && pathname === '/v1/pair') {
+    return Response.json(await pair(await readBody(request), request, env, env.LIMITER.get(env.LIMITER.idFromName('signing-in'))));
+  }
   const who = await whoIs(request, env);
   if (request.method === 'GET' && pathname === '/v1/me') {
     const [left, liveLeft] = await Promise.all([false, true].map((live) => limiter(env, live).left(who, limitsOf(env, live))));

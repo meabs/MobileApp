@@ -1,6 +1,7 @@
 /* How the app talks to its API. Works in a web view and in a browser.
-     const api = createCancara({url, clientId, getCode: () => codeFromTheKeychain});
-     await api.me()                                                   // {tester, left, liveLeft}: check a code when it is typed
+     const api = createCancara({url, clientId, getPass: () => passFromTheKeychain});
+     const {pass, tester} = await api.pair('123456')                  // once: swaps the 6-digit code for a pass to keep in the Keychain
+     await api.me()                                                   // {tester, left, liveLeft}: is the pass still good?
      await api.job('fall', {life, facts, options}, {signal, onText})  // {text}
      await api.chat(messages, {tools, signal, onText})                // {text}; tools as today, each {name, execute}
      await api.chat([{role: 'user', content: 'What is this?', image}])   // image: a JPEG in base64, on the latest message only
@@ -17,12 +18,12 @@ const problem = (code, message, extra) => Object.assign(new Error(message), {cod
 const toBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
 const fromBase64 = text => { const s = atob(text), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
-export function createCancara({url, clientId, getCode, fetch: send = (...a) => fetch(...a), WebSocket: Socket = globalThis.WebSocket}) {
+export function createCancara({url, clientId, getCode, getPass = getCode, fetch: send = (...a) => fetch(...a), WebSocket: Socket = globalThis.WebSocket}) {
   async function call(path, body, signal) {
-    let r;
+    let r; const pass = path === '/v1/pair' ? null : await getPass();
     try {
       r = await send(url.replace(/\/$/, '') + path, {method: body ? 'POST' : 'GET', signal, body: body && JSON.stringify(body),
-        headers: {'x-cancara-client': clientId, authorization: `Bearer ${await getCode()}`, ...(body && {'content-type': 'application/json'})}});
+        headers: {'x-cancara-client': clientId, ...(pass && {authorization: `Bearer ${pass}`}), ...(body && {'content-type': 'application/json'})}});
     } catch (e) { throw signal?.aborted ? problem('cancelled', 'Stopped') : problem('unavailable', 'Cancara can’t reach its server.'); }
     if (r.ok) return r;
     const {error} = await r.json().catch(() => ({}));
@@ -164,6 +165,7 @@ export function createCancara({url, clientId, getCode, fetch: send = (...a) => f
   }
 
   return {
+    pair: async (code, signal) => (await call('/v1/pair', {code: String(code)}, signal)).json(),
     me: async signal => (await call('/v1/me', null, signal)).json(),
     async job(name, input, {signal, onText} = {}) { let text = ''; await turn(`/v1/jobs/${name}`, {input}, {signal, ontext: t => { text += t; onText?.({text}); }}); return {text}; },
     lookup, chat, live,
