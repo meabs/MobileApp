@@ -47,7 +47,7 @@ test('chat adds the Worker’s own prompt, tools, model and key, and ignores any
   assert.equal(body.generationConfig.maxOutputTokens, 16000);
   assert.equal(body.store, false);
   assert.match(body.systemInstruction.parts[0].text, /^Your name is Cancara/);
-  assert.equal(body.tools[0].functionDeclarations.length, 16);
+  assert.equal(body.tools[0].functionDeclarations.length, 26);
   assert.deepEqual(body.contents, hello.contents);
 });
 
@@ -94,6 +94,36 @@ test('bad requests are refused before Gemini is called or the allowance is used'
   await expect('/v1/jobs/fall', { input: { life: 'x' } }, 400);
   await expect('/v1/jobs/fall', { input: { ...fall.input, facts: 'x'.repeat(4001) } }, 400);
   await expect('/v1/other', {}, 404);
+  assert.equal(w.calls.length, n);
+  assert.equal((await (await w.send('/v1/me')).json()).left, left);
+});
+
+test('a picture: one JPEG beside the latest message, kept through its tool calls, and no way round the limits', async () => {
+  const data = `/9j/${'A'.repeat(290_000)}`;
+  const jpeg = (d = data, mimeType = 'image/jpeg') => ({ inlineData: { mimeType, data: d } });
+  const user = (...parts) => ({ role: 'user', parts });
+  const say = (text) => ({ text });
+  const answer = { role: 'model', parts: [{ functionCall: { name: 'read_paper', args: {} }, thoughtSignature: 's' }] };
+  const result = user({ functionResponse: { name: 'read_paper', response: { result: 'ok' } } });
+  const ask = async (...contents) => (await w.send('/v1/chat', { body: { contents } })).status;
+
+  const contents = [user(say('Hi')), { role: 'model', parts: [say('Hello')] }, user(jpeg(), say('What is this?')), answer, result];
+  assert.equal(await ask(...contents), 200);
+  assert.deepEqual(w.calls.at(-1).body.contents, contents);
+
+  const n = w.calls.length;
+  const { left } = await (await w.send('/v1/me')).json();
+  assert.equal(await ask(user(jpeg(), say('Old')), { role: 'model', parts: [say('Ok')] }, user(say('New'))), 400);
+  assert.equal(await ask(user(jpeg('/9j/A'), jpeg('/9j/A'), say('Two'))), 400);
+  assert.equal(await ask({ role: 'model', parts: [jpeg('/9j/A')] }, user(say('Hi'))), 400);
+  assert.equal(await ask(user(jpeg('iVBORw0KGgo'), say('A PNG'))), 400);
+  assert.equal(await ask(user(jpeg('/9j/A', 'application/pdf'), say('A PDF'))), 400);
+  assert.equal(await ask(user({ ...jpeg('/9j/A'), text: 'Both' })), 400);
+  assert.equal(await ask(user({ inlineData: 5 }, say('Broken'))), 400);
+  assert.equal(await ask(user(jpeg(`/9j/${'A'.repeat(300_000)}`), say('Too big'))), 413);
+  assert.equal(await ask(user(say('x'.repeat(300_000)))), 413); // the picture's room is not for text
+  assert.equal(await ask(user(jpeg('/9j/A'), say('x'.repeat(300_000)))), 413);
+  assert.equal((await w.send('/v1/jobs/fall', { body: { ...fall, more: 'x'.repeat(300_000) } })).status, 413);
   assert.equal(w.calls.length, n);
   assert.equal((await (await w.send('/v1/me')).json()).left, left);
 });
@@ -225,6 +255,17 @@ test('the app’s client: streams a chat with tools and sends Gemini’s own tur
   assert.deepEqual(c, { name: 'broken', response: { error: 'Oops' } });
 });
 
+test('the app’s client: a picture goes with the latest message only, and stays while tools answer', async () => {
+  const v = await up({ outside: (_, n) => (n === 1 ? streamed([{ functionCall: { name: 'read_paper', args: {} } }]) : streamed([{ text: 'A bill.' }])) });
+  const messages = [{ role: 'user', content: 'Old', image: '/9j/OLD' }, { role: 'assistant', content: 'Ok' }, { role: 'user', content: 'What is this?', image: '/9j/NEW' }];
+  assert.deepEqual(await client(v).chat(messages, { tools: [{ name: 'read_paper', execute: () => 'Noted' }] }), { text: 'A bill.' });
+  for (const { body } of v.calls) {
+    assert.deepEqual(body.contents[0].parts, [{ text: 'Old' }]);
+    assert.deepEqual(body.contents[2].parts, [{ inlineData: { mimeType: 'image/jpeg', data: '/9j/NEW' } }, { text: 'What is this?' }]);
+  }
+  assert.equal(v.calls.length, 2);
+});
+
 test('the app’s client: a cut-off or declined answer is an error, never a finished one', async () => {
   let answer;
   const v = await up({ outside: () => answer() });
@@ -301,6 +342,8 @@ test('the app’s client: a live conversation carries sound, words, tools and in
   talk.sendText('Still there?');
   assert.deepEqual(line.sockets[1].sent.at(-1), { realtimeInput: { text: 'Still there?' } });
   assert.deepEqual(heard, [['heard', 'Hello'], ['said', 'Hi'], ['audio', [1, -2]], ['interrupted', undefined], ['turn', undefined]]);
+  talk.sendPicture('/9j/A');
+  assert.deepEqual(line.sockets[1].sent.at(-1), { realtimeInput: { video: { mimeType: 'image/jpeg', data: '/9j/A' } } });
   talk.stop();
   assert.deepEqual(heard.at(-1), ['end', undefined]);
   assert.equal(line.sockets[1].readyState, 3);

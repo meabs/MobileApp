@@ -1,5 +1,5 @@
 import { whoIs } from './access.js';
-import { chatRequest, jobRequest, livePass, liveSetup, write } from './gemini.js';
+import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
 
@@ -7,21 +7,28 @@ export { Limiter } from './limiter.js';
 
 const MAX_BODY = 256 * 1024;
 
-async function readBody(request) {
+async function readBody(request, isChat) {
+  const max = isChat ? MAX_BODY + ROOM_FOR_PICTURE : MAX_BODY;
   const tooBig = new Problem(413, 'too_big', 'That request is too big.');
-  if (Number(request.headers.get('content-length')) > MAX_BODY) throw tooBig;
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_BODY) throw tooBig;
-    chunks.push(chunk);
+  if (Number(request.headers.get('content-length')) > max) throw tooBig;
+  const declared = Number(request.headers.get('content-length'));
+  let size = declared || 0;
+  let raw;
+  if (declared) raw = await request.text(); // read in one go: collecting it piece by piece costs more processor time
+  else {
+    const chunks = [];
+    for await (const chunk of request.body ?? []) {
+      size += chunk.byteLength;
+      if (size > max) throw tooBig;
+      chunks.push(chunk);
+    }
+    raw = await new Blob(chunks).text();
   }
-  try {
-    const body = JSON.parse(await new Blob(chunks).text());
-    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
-  } catch { /* answered below */ }
-  throw new Problem(400, 'bad_request', 'Send a JSON object.');
+  let body;
+  try { body = JSON.parse(raw); } catch { /* answered below */ }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Problem(400, 'bad_request', 'Send a JSON object.');
+  if (isChat && size - pictureSize(body) > MAX_BODY) throw tooBig;
+  return body;
 }
 
 const limitsOf = (env, live) => ({
@@ -44,7 +51,7 @@ async function answer(request, env) {
   if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
   // Everything is checked before the allowance is used, so a malformed request costs nothing.
-  const body = await readBody(request);
+  const body = await readBody(request, area === 'chat');
   const run = {
     chat: () => { const r = chatRequest(body, env); return () => write(r, env); },
     jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },

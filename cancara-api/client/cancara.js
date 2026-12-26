@@ -3,6 +3,7 @@
      await api.me()                                                   // {tester, left, liveLeft}: check a code when it is typed
      await api.job('fall', {life, facts, options}, {signal, onText})  // {text}
      await api.chat(messages, {tools, signal, onText})                // {text}; tools as today, each {name, execute}
+     await api.chat([{role: 'user', content: 'What is this?', image}])   // image: a JPEG in base64, on the latest message only
      await api.lookup('money_guidance', {topic: 'isas'})
      const talk = await api.live({tools, context, onAudio, ...})      // a spoken conversation, see below
    Errors carry .code (see README). Aborting throws code "cancelled". */
@@ -71,7 +72,8 @@ export function createCancara({url, clientId, getCode, fetch: send = (...a) => f
   };
 
   async function chat(messages, {tools = [], signal, onText} = {}) {
-    const contents = messages.map(({role, content}) => ({role: role === 'user' ? 'user' : 'model', parts: [{text: content}]})), run = runner(tools, signal); let text = '';
+    const contents = messages.map(({role, content, image}, i) => ({role: role === 'user' ? 'user' : 'model',
+      parts: [...(image && i === messages.length - 1 ? [{inlineData: {mimeType: 'image/jpeg', data: image}}] : []), {text: content}]})), run = runner(tools, signal); let text = '';
     for (let i = 0; i < MAX_TURNS; i++) {
       const parts = await turn('/v1/chat', {contents}, {signal, ontext: t => { text += t; onText?.({text}); }}), calls = parts.filter(p => p.functionCall);
       if (!calls.length) return {text};
@@ -89,7 +91,7 @@ export function createCancara({url, clientId, getCode, fetch: send = (...a) => f
        onHeard/onSaid words as they are written down: the person's and Cancara's, a piece at a time
        onTurnEnd      Cancara has finished its reply
        onEnd          the conversation is over; gets an error if it was not stop() that ended it
-     Returns {sendAudio, micOff, sendText, stop}. sendAudio takes an Int16Array, 16,000 samples a second, mono, about 40 ms at a time. */
+     Returns {sendAudio, sendPicture, micOff, sendText, stop}. sendPicture takes one JPEG in base64, straight to Google. sendAudio takes an Int16Array, 16,000 samples a second, mono, about 40 ms at a time. */
   async function live({tools = [], context, onAudio, onInterrupted, onHeard, onSaid, onTurnEnd, onEnd} = {}) {
     const ending = new AbortController(), run = runner(tools, ending.signal), dropped = new Set();
     let socket = null, handle = null, safe = false, leaving = false, over = false, moving = false, more = false, since = 0, queue = Promise.resolve(), held = [];
@@ -154,6 +156,7 @@ export function createCancara({url, clientId, getCode, fetch: send = (...a) => f
     if (context) tell({clientContent: {turns: [{role: 'user', parts: [{text: context}]}], turnComplete: false}});
     return {
       sendAudio: pcm => tell({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: toBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))}}}),
+      sendPicture: jpeg => tell({realtimeInput: {video: {mimeType: 'image/jpeg', data: jpeg}}}),
       micOff: () => tell({realtimeInput: {audioStreamEnd: true}}),
       sendText: text => tell({realtimeInput: {text}}),
       stop: () => finish(),
