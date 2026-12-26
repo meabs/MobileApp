@@ -38,14 +38,14 @@ Read-only, through [TrueLayer](https://docs.truelayer.com)'s sandbox, which hold
 In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v1/banks/back` as a redirect URI.
 
 ## Shop prices
-`POST /v1/shops` finds what the same thing costs at other UK shops, through [Parallel's shopping search](https://docs.parallel.ai/shopping-search/shopping-search-quickstart). It needs `SHOP_SEARCH_KEY`, and answers 404 without it.
+`POST /v1/shops` finds what the same thing costs at other UK shops, through [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search). It needs `SHOP_SEARCH_KEY`, and answers 404 without it.
 
-- **Only the product's name is sent.** The provider's terms let it train on what it receives, so the page price, the shop and anything about the person stay here.
-- **No guesses.** An offer without a price in pounds, a title and an https link is left out. Delivery is always `null`, because the source does not give it. `same` is true only when the title leaves no doubt about the model and size.
-- **Nothing is kept.** The terms do not allow results to be stored, or shown to anyone but the person who asked.
-- **Limits.** 30 searches a day each and 100 for everyone, counted apart from chat. The provider's article gives $5 per 1,000 searches.
-- **Ranking.** The provider does not say whether shops can pay to appear, and its results carry no such mark.
-- **Not tried with the real service yet.** The tests use a stand-in built from its documentation.
+- **Seen recently, not live.** Brave gives the price it read from the shop's own product data when it last visited the page. Each offer has that date as `seen`, and anything over 14 days old is left out. The price may have changed, so the person should check the shop's page.
+- **No guesses.** Prices written in a page's text are never used. An offer is left out unless the shop's data gives one price in pounds. Comparison sites, marketplaces and used goods are left out too. `same` is true only when the title leaves no doubt about the model and size. Delivery is always `null`.
+- **Fake shops.** A price more than 30% below the usual one is left out when there are three or more shops. That is a rough check: it does not show that a shop is real.
+- **Coverage varies.** Tried with ten items on 26 December 2026: popular electronics and appliances gave two to four shops, while a MacBook, a TV and an armchair gave none.
+- **Only the product's name is sent**, and nothing is kept: [Brave's terms](https://api-dashboard.search.brave.com/terms-of-service) do not allow results to be stored. For a real launch, they also ask for a written agreement with each person using the app.
+- **Limits.** 30 price checks a day each and 100 for everyone, counted apart from chat. Each uses two of Brave's searches, at $5 per 1,000 after $5 of free credit a month, so about 500 checks a month are free.
 
 Gemini's own Google Search was ruled out: it is paid only for the written models, and [its terms](https://ai.google.dev/gemini-api/terms) do not allow parts of results to be collected or mixed with other content.
 

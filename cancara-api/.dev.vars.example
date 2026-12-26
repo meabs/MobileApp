@@ -12,5 +12,5 @@ ALLOWED_ORIGINS=capacitor://localhost,https://localhost,http://localhost:5173,ht
 TRUELAYER_CLIENT_ID=
 TRUELAYER_CLIENT_SECRET=
 BANK_SEAL=
-# Price search, from platform.parallel.ai
+# Price search, a Brave Search API key
 SHOP_SEARCH_KEY=
