@@ -24,6 +24,8 @@
     // Wrong tries at a 6-digit code: from one connection in an hour, and from everyone in a day.
     "WRONG_PER_HOUR": "5",
     "ALL_WRONG_PER_DAY": "30",
+    // Must match the address registered in TrueLayer's Console exactly.
+    "BANK_REDIRECT": "https://cancara-api.garrymeaburn.workers.dev/v1/banks/back",
     "PER_MINUTE": "30",
     "PER_DAY": "300",
     "ALL_PER_DAY": "1000",
@@ -31,5 +33,7 @@
     "ALL_LIVE_PER_DAY": "100"
   }
   // Secrets: GEMINI_API_KEY, PASS_KEY (signs the passes) and TESTER_<NAME> for each tester, which is their 6-digit code.
+  // For the test bank: TRUELAYER_CLIENT_ID and TRUELAYER_CLIENT_SECRET from a sandbox app, and BANK_SEAL, any long random text.
+  // Without all three, /v1/banks/ answers 404.
   // They are not listed under "secrets" here, because wrangler dev then ignores any that are not in the list.
 }

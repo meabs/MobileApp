@@ -12,10 +12,11 @@ export const HEADERS = { 'x-cancara-client': CLIENT, authorization: `Bearer ${PA
 // The Worker's outside calls come through this process's fetch. Only calls to the Worker itself are let through.
 const realFetch = globalThis.fetch;
 let active = null;
+const readSent = (text) => (text.startsWith('{') ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text)));
 globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   if (new URL(request.url).hostname === '127.0.0.1') return realFetch(input, init);
-  const call = { url: request.url, headers: Object.fromEntries(request.headers), body: request.method === 'POST' ? JSON.parse(await request.text()) : null };
+  const call = { url: request.url, headers: Object.fromEntries(request.headers), method: request.method, body: request.method === 'POST' ? readSent(await request.text()) : null };
   active.calls.push(call);
   return active.outside(call, active.calls.length);
 };
@@ -30,7 +31,7 @@ export async function start({ outside = () => new Response('unexpected call', { 
       vars: { TEXT_MODELS: 'test-text, test-spare', LIVE_MODEL: 'test-live' },
       // Set here so that nothing from a developer's own .dev.vars is used.
       secrets: {
-        ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '',
+        ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '', TRUELAYER_CLIENT_ID: '', TRUELAYER_CLIENT_SECRET: '', BANK_SEAL: '',
         PASS_KEY: 'test-pass-key', TESTER_GARRY: '482913', TESTER_SAM: '007341', ...env,
       },
     }],
@@ -39,7 +40,7 @@ export async function start({ outside = () => new Response('unexpected call', { 
   const worker = { url, outside, calls: [], stop: () => server.close() };
   worker.send = (path, { body, headers = HEADERS, method = body === undefined ? 'GET' : 'POST' } = {}) => {
     active = worker;
-    return realFetch(url + path, { method, headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return realFetch(url + path, { method, redirect: 'manual', headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   };
   active = worker;
   return worker;

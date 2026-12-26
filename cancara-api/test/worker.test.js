@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
+import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
 const running = [];
@@ -417,6 +418,116 @@ test('the app’s client: a lost live line is reported once, and a cancelled too
   one.close();
   await settle(() => ends.length);
   assert.deepEqual(ends, ['unavailable']);
+});
+
+const OTHER_HEADERS = { ...HEADERS, authorization: `Bearer ${OTHER_PASS}` };
+const signIn = async (v, headers) => (await v.send('/v1/banks/start', { body: {}, headers })).json();
+const back = (v, query) => v.send(`/v1/banks/back?${new URLSearchParams(query)}`, { headers: {} });
+
+test('the test bank: sign in, read, and forget, with nothing private passed on', async () => {
+  const bank = fakeBank();
+  const v = await up({ env: BANK, outside: bank.outside });
+  const { url, state } = await signIn(v);
+  const to = new URL(url);
+  assert.equal(to.origin, 'https://auth.truelayer-sandbox.com');
+  assert.match(url, /scope=accounts%20balance%20transactions%20offline_access/);
+  assert.deepEqual(Object.fromEntries(to.searchParams), { response_type: 'code', client_id: 'sandbox-cancara-1', redirect_uri: 'https://cancara-api.garrymeaburn.workers.dev/v1/banks/back', scope: 'accounts balance transactions offline_access', providers: 'uk-cs-mock', state });
+  assert.doesNotMatch(url + atob(state.replaceAll('-', '+').replaceAll('_', '/')), /garry"|bank-secret|bank-seal/);
+
+  const home = await back(v, { code: 'good-code', state, scope: 'x', next: 'https://evil.example' });
+  assert.equal(home.status, 302);
+  const app = new URL(home.headers.get('location'));
+  assert.equal(`${app.protocol}//${app.host}`, 'cancara-native://bank');
+  assert.deepEqual(Object.fromEntries(app.searchParams), { state, code: 'good-code' });
+
+  const finished = await v.send('/v1/banks/finish', { body: { code: 'good-code', state } });
+  assert.equal(finished.status, 200);
+  const { link } = await finished.json();
+  assert.deepEqual(v.calls.at(-1).body, { client_id: 'sandbox-cancara-1', client_secret: 'bank-secret', grant_type: 'authorization_code', code: 'good-code', redirect_uri: 'https://cancara-api.garrymeaburn.workers.dev/v1/banks/back' });
+  assert.doesNotMatch(link, /refresh/);
+
+  const read = await v.send('/v1/banks/accounts', { body: { link } });
+  const text = await read.text();
+  const got = JSON.parse(text);
+  assert.equal(read.status, 200);
+  assert.doesNotMatch(text, /12345678|99-99-99|GB35|MOCKGB|A Person|refresh-|"access"/);
+  assert.equal(got.test, true);
+  assert.deepEqual(got.accounts.map(({ payments, ...a }) => a), [
+    { id: 'acc/0', name: 'Everyday', kind: 'current', currency: 'GBP', balance: 1161.2, available: 2150.8 },
+    { id: 'acc/1', name: 'Rainy day …', kind: 'savings', currency: 'GBP', balance: 1161.2, available: 2150.8 }]);
+  const { payments } = got.accounts[0];
+  assert.equal(payments.length, 50);
+  assert.deepEqual(payments.map((p) => p.date), payments.map((p) => p.date).toSorted().reverse());
+  assert.ok(payments.some((p) => p.amount < 0) && payments.some((p) => p.amount > 0));
+  assert.deepEqual(payments[0], { id: 'txn-0', date: '2026-12-20T00:00:00.000Z', name: 'CARD PAYMENT TO SHOP …', amount: 20, category: 'Bill payment' });
+  const { searchParams } = new URL(v.calls.find((c) => c.url.includes('/transactions')).url);
+  assert.match(searchParams.get('from') + searchParams.get('to'), /^(\d{4}-\d\d-\d\d){2}$/);
+
+  assert.equal(await code(await v.send('/v1/banks/accounts', { body: { link } })), 'bank_expired'); // the old one is used up
+  assert.deepEqual(await (await v.send('/v1/banks/forget', { body: { link: got.link } })).json(), { revoked: true });
+  assert.ok(bank.deleted);
+  assert.deepEqual(await (await v.send('/v1/banks/forget', { body: { link: got.link } })).json(), { revoked: false });
+});
+
+test('the test bank: the way back only opens the app, for a sign-in that was started here', async () => {
+  const v = await up({ env: BANK, outside: fakeBank().outside });
+  const { state } = await signIn(v);
+  const other = await up({ env: { ...BANK, BANK_SEAL: 'another' } });
+  const { link } = await (await v.send('/v1/banks/finish', { body: { code: 'good-code', state } })).json();
+  const n = v.calls.length;
+  for (const query of [{}, { code: 'c' }, { state }, { code: 'c', state: 'x' }, { code: 'c', state: `${state.slice(0, -2)}AA` }, { code: 'c', state: (await signIn(other)).state }, { code: 'c', state: link }, { code: 'c'.repeat(5000), state }]) {
+    const r = await back(v, query);
+    assert.equal(r.status, 400, JSON.stringify(query).slice(0, 80));
+    assert.equal(r.headers.get('location'), null);
+  }
+  const refused = await back(v, { error: 'access_denied', state, error_description: 'x' });
+  assert.equal(refused.headers.get('location'), `cancara-native://bank?${new URLSearchParams({ state, error: 'access_denied' })}`);
+  assert.match((await back(v, { error: '<script>', state })).headers.get('location'), /error=failed$/);
+  assert.match((await back(v, { code: 'a&state=evil#x', state })).headers.get('location'), /code=a%26state%3Devil%23x$/);
+  assert.equal(v.calls.length, n); // it never calls the bank
+  assert.equal((await v.send('/v1/banks/back', { body: {}, headers: {} })).status, 401);
+});
+
+test('the test bank: a sign-in or link only works for the tester who made it', async () => {
+  const bank = fakeBank();
+  const v = await up({ env: BANK, outside: bank.outside });
+  const { state } = await signIn(v);
+  assert.equal((await v.send('/v1/banks/finish', { body: { code: 'good-code', state }, headers: OTHER_HEADERS })).status, 400);
+  assert.equal((await v.send('/v1/banks/finish', { body: { code: 'good-code', state }, headers: {} })).status, 401);
+  assert.equal(v.calls.length, 0);
+  const { link } = await (await v.send('/v1/banks/finish', { body: { code: 'good-code', state } })).json();
+  const n = v.calls.length;
+  for (const [body, headers] of [[{ link }, OTHER_HEADERS], [{ link: state }], [{ link: `${link.slice(0, -2)}AA` }], [{ link: 'x' }]]) assert.equal(await code(await v.send('/v1/banks/accounts', { body, headers })), 'bank_expired');
+  assert.equal(v.calls.length, n);
+  assert.equal(await code(await v.send('/v1/banks/finish', { body: { code: 'used-code', state } })), 'bank_expired');
+});
+
+test('the test bank: a failed reading hands back the new link, and says what went wrong', async () => {
+  const bank = fakeBank();
+  const v = await up({ env: BANK, outside: bank.outside });
+  const { state } = await signIn(v);
+  let { link } = await (await v.send('/v1/banks/finish', { body: { code: 'good-code', state } })).json();
+  for (const [fail, status, name] of [[[/balance/, 503, 'provider_error'], 502, 'unavailable'], [[/transactions/, 429, 'provider_too_many_requests'], 429, 'slow_down']]) {
+    bank.fail = fail;
+    const r = await v.send('/v1/banks/accounts', { body: { link } });
+    const body = await r.json();
+    assert.equal(r.status, status);
+    assert.equal(body.error.code, name);
+    assert.doesNotMatch(JSON.stringify(body), /secret detail/);
+    link = body.link;
+  }
+  bank.fail = null;
+  assert.equal((await v.send('/v1/banks/accounts', { body: { link } })).status, 200);
+});
+
+test('the test bank is off without its keys, or with a live client', async () => {
+  for (const env of [{}, { ...BANK, BANK_SEAL: '' }, { ...BANK, TRUELAYER_CLIENT_ID: 'cancara-live' }]) {
+    const v = await up({ env });
+    assert.equal((await v.send('/v1/banks/start', { body: {} })).status, 404);
+    assert.equal((await back(v, { code: 'c', state: 'x' })).status, 400);
+    assert.equal(v.calls.length, 0);
+  }
+  assert.equal((await w.send('/v1/banks/pay', { body: {} })).status, 404);
 });
 
 test('nothing shipped mentions Lloyds or holds a key', () => {

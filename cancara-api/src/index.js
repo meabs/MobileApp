@@ -1,4 +1,5 @@
 import { checkClient, pair, whoIs } from './access.js';
+import { bankBack, banks } from './banks.js';
 import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
@@ -40,7 +41,9 @@ const limitsOf = (env, live) => ({
 const limiter = (env, live) => env.LIMITER.get(env.LIMITER.idFromName(live ? 'live' : 'written'));
 
 async function answer(request, env) {
-  const { pathname } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  if (request.method === 'GET' && pathname === '/v1/banks/back') return bankBack(url, env); // opened by a browser, so no client ID or pass
   checkClient(request, env);
   if (request.method === 'POST' && pathname === '/v1/pair') {
     return Response.json(await pair(await readBody(request), request, env, env.LIMITER.get(env.LIMITER.idFromName('signing-in'))));
@@ -50,13 +53,14 @@ async function answer(request, env) {
     const [left, liveLeft] = await Promise.all([false, true].map((live) => limiter(env, live).left(who, limitsOf(env, live))));
     return Response.json({ tester: who, left, liveLeft });
   }
-  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup)(?:\/(\w+))?$/.exec(pathname) ?? [];
-  const named = area === 'jobs' || area === 'lookup';
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const named = area === 'jobs' || area === 'lookup' || area === 'banks';
   if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
   // Everything is checked before the allowance is used, so a malformed request costs nothing.
   const body = await readBody(request, area === 'chat');
-  const run = {
+  const run = await {
+    banks: async () => { const go = await banks(name, body, env, who); return async () => Response.json(await go()); },
     chat: () => { const r = chatRequest(body, env); return () => write(r, env); },
     jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },
     live: () => { const s = liveSetup(body, env); return () => livePass(s, env); },
@@ -83,7 +87,7 @@ export default {
     } catch (e) {
       if (!(e instanceof Problem)) console.error('Unexpected failure', e?.name);
       const p = e instanceof Problem ? e : new Problem(503, 'unavailable', 'Something went wrong. Try again.');
-      response = Response.json({ error: { code: p.code, message: p.message } }, { status: p.status, headers: p.headers });
+      response = Response.json({ error: { code: p.code, message: p.message }, ...p.more }, { status: p.status, headers: p.headers });
     }
     const { headers } = response;
     headers.set('cache-control', 'no-store');
