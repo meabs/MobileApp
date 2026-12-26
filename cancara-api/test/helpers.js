@@ -1,12 +1,13 @@
+import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
-import { hashCode } from '../src/access.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-export const CODE = 'ABCD-EFGH-JKMN-PQRS';
-export const OTHER = 'WXYZ-2345-6789-ABCD';
+const passFor = (name, code) => `${name}.${createHmac('sha256', 'test-pass-key').update(`pass|${name}|${code}`).digest('base64url')}`;
+export const PASS = passFor('garry', '482913');
+export const OTHER_PASS = passFor('sam', '007341');
 export const CLIENT = 'cancara-poc-1';
-export const HEADERS = { 'x-cancara-client': CLIENT, authorization: `Bearer ${CODE}` };
+export const HEADERS = { 'x-cancara-client': CLIENT, authorization: `Bearer ${PASS}` };
 
 // The Worker's outside calls come through this process's fetch. Only calls to the Worker itself are let through.
 const realFetch = globalThis.fetch;
@@ -30,8 +31,7 @@ export async function start({ outside = () => new Response('unexpected call', { 
       // Set here so that nothing from a developer's own .dev.vars is used.
       secrets: {
         ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '',
-        PASS_KEY: 'test-pass-key', TESTER_GARRY: '482913', TESTER_SAM: '007341',
-        TESTERS: JSON.stringify({ [await hashCode(CODE)]: 'garry', [await hashCode(OTHER)]: 'sam' }), ...env,
+        PASS_KEY: 'test-pass-key', TESTER_GARRY: '482913', TESTER_SAM: '007341', ...env,
       },
     }],
   });

@@ -49,24 +49,10 @@ export async function pair(body, request, env, limiter) {
 export async function whoIs(request, env) {
   const refused = new Problem(401, 'not_allowed', 'Enter your code again.');
   const bearer = /^Bearer (.{8,100})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!bearer) throw refused;
-  if (!bearer.includes('.')) return oldCode(bearer, env, refused);
-  const [, name, signature] = /^([a-z0-9_]{1,30})\.([\w-]{43})$/.exec(bearer) ?? [];
+  const [, name, signature] = /^([a-z0-9_]{1,30})\.([\w-]{43})$/.exec(bearer ?? '') ?? [];
   const code = name && codeOf(name, env);
   if (!code) throw refused;
   const bytes = Uint8Array.from(atob(signature.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
   if (!await crypto.subtle.verify('HMAC', await key(env), bytes, about(name, code))) throw refused;
   return name;
-}
-
-/** The first, 16-character codes. Delete the TESTERS secret, and then this, once the app has moved to passes. */
-export async function hashCode(code) {
-  const digest = await crypto.subtle.digest('SHA-256', text(String(code).toUpperCase().replace(/[^0-9A-Z]/g, '')));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-async function oldCode(code, env, refused) {
-  const testers = JSON.parse(env.TESTERS || '{}');
-  const hash = await hashCode(code);
-  if (!Object.hasOwn(testers, hash)) throw refused;
-  return testers[hash];
 }

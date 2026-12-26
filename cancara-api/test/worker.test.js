@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
-import { CLIENT, CODE, HEADERS, OTHER, start, streamed } from './helpers.js';
+import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
 const running = [];
 const up = async (options) => { const w = await start(options); running.push(w); return w; };
@@ -27,12 +27,6 @@ test('only the right client ID with a valid code gets in, and nothing reaches Ge
   }
   assert.equal(w.calls.length, n);
   assert.deepEqual(await (await w.send('/v1/me')).json(), { tester: 'garry', left: 300, liveLeft: 30 });
-});
-
-test('a code works however it is typed, and stops working when removed', async () => {
-  assert.equal((await w.send('/v1/me', { headers: { ...HEADERS, authorization: `Bearer ${CODE.toLowerCase().replaceAll('-', ' ')}` } })).status, 200);
-  const without = await up({ env: { TESTERS: '{}' } });
-  assert.equal((await without.send('/v1/me')).status, 401);
 });
 
 const tryCode = (v, body, ip = '203.0.113.1', headers = { 'x-cancara-client': CLIENT }) => v.send('/v1/pair', { body, headers: { ...headers, 'cf-connecting-ip': ip } });
@@ -190,7 +184,7 @@ test('web pages other than the app are turned away, and the app’s own origin i
 
 test('limits: a minute limit each, a daily limit each, and one for everyone together', async () => {
   const outside = fine;
-  const other = { ...HEADERS, authorization: `Bearer ${OTHER}` };
+  const other = { ...HEADERS, authorization: `Bearer ${OTHER_PASS}` };
   const statuses = async (v, n, headers) => { const out = []; for (let i = 0; i < n; i += 1) out.push((await v.send('/v1/jobs/fall', { body: fall, headers })).status); return out; };
 
   // Counts start again with each clock minute, so don't let one begin half way through a check.
@@ -280,7 +274,7 @@ test('lookups: the Register gets its keys, and they do not come back', async () 
   assert.doesNotMatch(text, /fca-key|example\.com/);
 });
 
-const client = (v, more) => createCancara({ url: v.url, clientId: CLIENT, getCode: async () => CODE, ...more });
+const client = (v, more) => createCancara({ url: v.url, clientId: CLIENT, getCode: async () => PASS, ...more });
 
 test('the app’s client: streams a chat with tools and sends Gemini’s own turn back unchanged', async () => {
   const parts = [{ text: 'Looking at £5 now. ' }, { functionCall: { id: 'a', name: 'look', args: { deep: [1, '£'] } }, thoughtSignature: 'sig' },
@@ -337,7 +331,7 @@ test('the app’s client: a cut-off or declined answer is an error, never a fini
   answer = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {}\n')); } }));
   setTimeout(() => stop.abort(), 300);
   await assert.rejects(api.job('fall', fall.input, { signal: stop.signal }), { code: 'cancelled' });
-  await assert.rejects(client(v, { getCode: () => 'WRONG-CODE' }).me(), { code: 'not_allowed' });
+  await assert.rejects(client(v, { getCode: () => 'WRONG-PASS' }).me(), { code: 'not_allowed' });
   await assert.rejects(client({ url: 'http://127.0.0.1:1' }).me(), { code: 'unavailable' });
 });
 

@@ -49,7 +49,7 @@ npx wrangler secret put GEMINI_API_KEY                 # when the key changes
 ```
 
 ## Checks
-- `npm test`: 25 tests of the built Worker and the app's client, with made-up Google replies.
+- `npm test`: 24 tests of the built Worker and the app's client, with made-up Google replies.
 - `npm run live -- <address>`: every call against the real services, with made-up money. All passed on the live copy on 26 December 2026. The minute limit held there too: of 36 requests at once, 30 were allowed.
 - Moving a live conversation to a new connection was also tried by hand against Google: 0.2 seconds, and it remembered what had been said.
 - **Not tried:** a real phone or microphone, a conversation longer than ten minutes, and the FCA lookups with real keys.
@@ -58,4 +58,3 @@ npx wrangler secret put GEMINI_API_KEY                 # when the key changes
 - Google's free tier is often overloaded. `TEXT_MODELS` is a list in order of preference, and the next model answers when one fails or takes 8 seconds to start.
 - The FCA Register and Handbook lookups are written but switched off. To bring them back, set `FCA_LOOKUPS` to `on` and add `FCA_REGISTER_EMAIL` and `FCA_REGISTER_KEY` as secrets.
 - `client/cancara.js` is the file the app uses.
-- The first 16-character code still works until the `TESTERS` secret is deleted.
