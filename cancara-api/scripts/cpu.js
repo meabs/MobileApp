@@ -22,9 +22,11 @@ for (const [name, path, body] of [
   ['a voice pass', '/v1/live', {}],
   ['a chat turn, 5 KB', '/v1/chat', { contents: turn(5_000) }],
   ['a chat turn, 200 KB', '/v1/chat', { contents: turn(200_000) }],
+  ['a chat turn with the largest picture', '/v1/chat', { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: `/9j/${'Ab+/'.repeat(74_000)}` } }, { text: 'What is this?' }] }] }],
   ['a one-off question', '/v1/jobs/fall', { input: { life: 'x'.repeat(1000), facts: 'x'.repeat(2000), options: 'x'.repeat(1000) } }],
   ['GOV.UK guidance', '/v1/lookup/money_guidance', { topic: 'isas' }],
 ]) {
+  if (process.argv[2] && !name.includes(process.argv[2])) continue;
   const go = async () => { const r = await w.send(path, { body }); await r.arrayBuffer(); if (r.status !== 200 && path !== '/v1/none') throw new Error(`${name}: ${r.status}`); };
   const N = 200;
   let from = cpu();

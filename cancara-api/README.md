@@ -6,11 +6,21 @@ The one server the Cancara app talks to. It is a Cloudflare Worker that holds th
 - **A client ID and a personal code.** The client ID is inside the app, so anyone could copy it: it is a label, not a lock. The lock is an access code for each tester (about 78 bits). Only the SHA-256 of each code is stored, and removing a tester stops their code. This suits a proof of concept. A store release should add App Attest and Play Integrity.
 - **Limits.** 30 requests a minute and 300 a day each, 1,000 a day for everyone, and 30 voice connections a day each, 100 for everyone. They are in `wrangler.jsonc`, and one Durable Object counts them so that they hold everywhere.
 - **Only Cancara's jobs.** The instructions, tools and models are fixed here. The app cannot send its own, so a stolen code does not give free use of Gemini for anything else, though someone could still chat to Cancara with it.
+- **Pictures are kept narrow.** One JPEG, beside the latest message only. Everything else in the request still has to fit 256 KB, so a picture's room can't carry text. Pictures are not logged or stored here. Each request counts towards the same limits.
 - **Secrets stay here.** The app never sees the Gemini key. For voice it gets a pass that works once, starts within a minute, ends after 30 minutes and has the whole setup locked inside.
 - **No request logs.** Google handles what is said under its own terms (below).
 
 ## Processor time
-The free plan allows 10 ms of processor time a request. Waiting for Gemini does not count, and answers are passed through unread. On the live copy, 57 test requests used 2.4 ms in the middle case and 8.1 ms at most, by Cloudflare's own figures. They included voice and chats of about 200 KB. None went over.
+The free plan allows 10 ms of processor time a request. Waiting for Gemini does not count, and answers are passed through unread. Cloudflare's own figures for the live copy, 26 December 2026:
+
+| Requests | Middle | Most |
+|---|---|---|
+| 57 of every kind but pictures | 2.4 ms | 8.1 ms |
+| 21 with a picture of 290,000 characters | 4.5 to 7.5 ms | 14 ms |
+| 18 with a picture of 145,000 characters | 2.8 to 5.6 ms | 15 ms |
+| 29 with a picture of 580,000 characters | 15 to 17 ms | 26 ms |
+
+That is why pictures stop at 300,000 characters of base64, and why the app should aim for under 200,000. Cloudflare let every one of these through. Its [limits page](https://developers.cloudflare.com/workers/platform/limits/) says a Worker may go over now and then, but is stopped if it does so constantly.
 
 `npm run cpu` measures each kind of request locally and reads higher, because it includes the local runtime's own work. If long chats ever go over, the $5 a month plan removes the problem.
 
@@ -38,7 +48,7 @@ npx wrangler secret put GEMINI_API_KEY                 # when the key changes
 ```
 
 ## Checks
-- `npm test`: 19 tests of the built Worker and the app's client, with made-up Google replies.
+- `npm test`: 21 tests of the built Worker and the app's client, with made-up Google replies.
 - `npm run live -- <address>`: every call against the real services, with made-up money. All passed on the live copy on 26 December 2026. The minute limit held there too: of 36 requests at once, 30 were allowed.
 - Moving a live conversation to a new connection was also tried by hand against Google: 0.2 seconds, and it remembered what had been said.
 - **Not tried:** a real phone or microphone, a conversation longer than ten minutes, and the FCA lookups with real keys.
