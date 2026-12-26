@@ -37,6 +37,18 @@ Read-only, through [TrueLayer](https://docs.truelayer.com)'s sandbox, which hold
 
 In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v1/banks/back` as a redirect URI.
 
+## Shop prices
+`POST /v1/shops` finds what the same thing costs at other UK shops, through [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search). It needs `SHOP_SEARCH_KEY`, and answers 404 without it.
+
+- **Seen recently, not live.** Brave gives the price it read from the shop's own product data when it last visited the page. Each offer has that date as `seen`, and anything over 14 days old is left out. The price may have changed, so the person should check the shop's page.
+- **No guesses.** Prices written in a page's text are never used. An offer is left out unless the shop's data gives one price in pounds. Comparison sites, marketplaces and used goods are left out too. `same` is true only when the title leaves no doubt about the model and size. Delivery is always `null`.
+- **Fake shops.** A price more than 30% below the usual one is left out when there are three or more shops. That is a rough check: it does not show that a shop is real.
+- **Coverage varies.** Tried with ten items on 26 December 2026: popular electronics and appliances gave two to four shops, while a MacBook, a TV and an armchair gave none.
+- **Only the product's name is sent**, and nothing is kept: [Brave's terms](https://api-dashboard.search.brave.com/terms-of-service) do not allow results to be stored. For a real launch, they also ask for a written agreement with each person using the app.
+- **Limits.** 30 price checks a day each and 100 for everyone, counted apart from chat. Each uses two of Brave's searches, at $5 per 1,000 after $5 of free credit a month, so about 500 checks a month are free.
+
+Gemini's own Google Search was ruled out: it is paid only for the written models, and [its terms](https://ai.google.dev/gemini-api/terms) do not allow parts of results to be collected or mixed with other content.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

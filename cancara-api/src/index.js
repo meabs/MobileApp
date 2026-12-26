@@ -3,6 +3,7 @@ import { bankBack, banks } from './banks.js';
 import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
+import { shops } from './shops.js';
 
 export { Limiter } from './limiter.js';
 
@@ -32,13 +33,14 @@ async function readBody(request, isChat) {
   return body;
 }
 
-const limitsOf = (env, live) => ({
+// Spoken conversations and price searches cost more than written answers, so each is counted apart.
+const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_' };
+const limitsOf = (env, kind) => ({
   perMinute: Number(env.PER_MINUTE),
-  perDay: Number(live ? env.LIVE_PER_DAY : env.PER_DAY),
-  allPerDay: Number(live ? env.ALL_LIVE_PER_DAY : env.ALL_PER_DAY),
+  perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
+  allPerDay: Number(env[`ALL_${PREFIX[kind]}PER_DAY`]),
 });
-// Spoken conversations cost more than written answers, so they are counted apart.
-const limiter = (env, live) => env.LIMITER.get(env.LIMITER.idFromName(live ? 'live' : 'written'));
+const limiter = (env, kind) => env.LIMITER.get(env.LIMITER.idFromName(kind));
 
 async function answer(request, env) {
   const url = new URL(request.url);
@@ -50,10 +52,10 @@ async function answer(request, env) {
   }
   const who = await whoIs(request, env);
   if (request.method === 'GET' && pathname === '/v1/me') {
-    const [left, liveLeft] = await Promise.all([false, true].map((live) => limiter(env, live).left(who, limitsOf(env, live))));
+    const [left, liveLeft] = await Promise.all(['written', 'live'].map((kind) => limiter(env, kind).left(who, limitsOf(env, kind))));
     return Response.json({ tester: who, left, liveLeft });
   }
-  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
   if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
@@ -65,9 +67,10 @@ async function answer(request, env) {
     jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },
     live: () => { const s = liveSetup(body, env); return () => livePass(s, env); },
     lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
+    shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
-  const live = area === 'live';
-  const allowed = await limiter(env, live).take(who, limitsOf(env, live));
+  const kind = area === 'live' || area === 'shops' ? area : 'written';
+  const allowed = await limiter(env, kind).take(who, limitsOf(env, kind));
   if (!allowed.ok) {
     const message = allowed.code === 'slow_down' ? 'That’s a lot at once. Try again in a minute.' : 'Today’s allowance is used up. It starts again at midnight UTC.';
     throw new Problem(429, allowed.code, message, { 'retry-after': String(allowed.retryAfter) });

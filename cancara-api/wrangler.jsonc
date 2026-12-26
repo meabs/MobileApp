@@ -29,11 +29,15 @@
     "PER_MINUTE": "30",
     "PER_DAY": "300",
     "ALL_PER_DAY": "1000",
+    // Price searches are paid for by the search, so they have their own, smaller limits.
+    "SHOPS_PER_DAY": "30",
+    "ALL_SHOPS_PER_DAY": "100",
     "LIVE_PER_DAY": "30",
     "ALL_LIVE_PER_DAY": "100"
   }
   // Secrets: GEMINI_API_KEY, PASS_KEY (signs the passes) and TESTER_<NAME> for each tester, which is their 6-digit code.
   // For the test bank: TRUELAYER_CLIENT_ID and TRUELAYER_CLIENT_SECRET from a sandbox app, and BANK_SEAL, any long random text.
   // Without all three, /v1/banks/ answers 404.
+  // For price search: SHOP_SEARCH_KEY, a Brave Search API key (api-dashboard.search.brave.com). Without it, /v1/shops answers 404.
   // They are not listed under "secrets" here, because wrangler dev then ignores any that are not in the list.
 }
