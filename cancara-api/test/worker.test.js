@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
+import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
 import { CLIENT, CODE, HEADERS, OTHER, start, streamed } from './helpers.js';
 
@@ -32,6 +33,53 @@ test('a code works however it is typed, and stops working when removed', async (
   assert.equal((await w.send('/v1/me', { headers: { ...HEADERS, authorization: `Bearer ${CODE.toLowerCase().replaceAll('-', ' ')}` } })).status, 200);
   const without = await up({ env: { TESTERS: '{}' } });
   assert.equal((await without.send('/v1/me')).status, 401);
+});
+
+const tryCode = (v, body, ip = '203.0.113.1', headers = { 'x-cancara-client': CLIENT }) => v.send('/v1/pair', { body, headers: { ...headers, 'cf-connecting-ip': ip } });
+
+test('a 6-digit code is swapped once for a pass, which ends when the code changes or goes', async () => {
+  const v = await up({ outside: fine });
+  const r = await tryCode(v, { code: ' 482 913 ' });
+  assert.equal(r.status, 200);
+  const { tester, pass } = await r.json();
+  assert.equal(tester, 'garry');
+  assert.match(pass, /^garry\.[\w-]{43}$/);
+  assert.doesNotMatch(pass, /482913/);
+  const as = (worker, p) => worker.send('/v1/me', { headers: { ...HEADERS, authorization: `Bearer ${p}` } });
+  assert.equal((await (await as(v, pass)).json()).tester, 'garry');
+  assert.equal((await v.send('/v1/chat', { body: hello, headers: { ...HEADERS, authorization: `Bearer ${pass}` } })).status, 200);
+  for (const p of ['482913', '00482913', pass.replace('garry', 'sam'), `${pass.slice(0, -2)}AA`, 'garry.', `nobody.${pass.slice(6)}`, `constructor.${pass.slice(6)}`]) assert.equal((await as(v, p)).status, 401, p);
+  assert.equal((await tryCode(v, { code: '482913' }, undefined, {})).status, 401); // no client ID
+  assert.equal((await (await tryCode(v, { code: '007341' })).json()).tester, 'sam');
+  for (const env of [{ TESTER_GARRY: '111222' }, { TESTER_GARRY: '' }, { PASS_KEY: 'another-key' }]) assert.equal((await as(await up({ env }), pass)).status, 401);
+  assert.equal((await tryCode(await up({ env: { PASS_KEY: '' } }), { code: '482913' })).status, 503);
+});
+
+test('guessing codes: locked after a few from one connection, and after more from everywhere', async () => {
+  const v = await up({ env: { WRONG_PER_HOUR: '3', ALL_WRONG_PER_DAY: '8' } });
+  for (const code of ['12345', '1234567', 'abcdef', 482913, null, '４８２９１３']) assert.equal((await tryCode(v, { code })).status, 400); // not a try
+  for (let i = 0; i < 5; i += 1) assert.equal((await tryCode(v, { code: '482913' })).status, 200); // right ones never use up tries
+  const burst = await Promise.all(Array.from({ length: 12 }, (_, i) => tryCode(v, { code: `10000${i % 10}` })));
+  assert.equal(burst.filter((r) => r.status === 401).length, 3);
+  const locked = burst.find((r) => r.status === 429);
+  assert.equal(await code(locked), 'slow_down');
+  const wait = Number(locked.headers.get('retry-after'));
+  assert.ok(wait > 3500 && wait <= 3600, wait);
+  assert.equal((await tryCode(v, { code: '482913' })).status, 429); // even the right one, or guessing could go on
+  assert.equal((await tryCode(v, { code: '482913' }, '198.51.100.7')).status, 200); // someone else is not affected
+  // Hopping between addresses in one IPv6 network is still one connection.
+  const hop = [];
+  for (let i = 1; i <= 4; i += 1) hop.push((await tryCode(v, { code: '100000' }, `2001:db8:0:1:${i}::${i}`)).status);
+  assert.deepEqual(hop, [401, 401, 401, 429]);
+  assert.deepEqual([await tryCode(v, { code: '100000' }, '192.0.2.1'), await tryCode(v, { code: '100000' }, '192.0.2.2'), await tryCode(v, { code: '482913' }, '192.0.2.3')].map((r) => r.status), [401, 401, 429]);
+  assert.deepEqual(await (await v.send('/v1/me')).json(), { tester: 'garry', left: 300, liveLeft: 30 }); // people already signed in carry on
+});
+
+test('one IPv6 network is one connection, however its addresses are written', () => {
+  assert.equal(connection('192.0.2.1'), '192.0.2.1');
+  for (const ip of ['2001:db8::1', '2001:0db8:0:0:9:8:7:6', '2001:db8:0:0::']) assert.equal(connection(ip), '2001:db8:0:0', ip);
+  assert.equal(connection('::1'), '0:0:0:0');
+  assert.notEqual(connection('2001:db8:0:1::1'), connection('2001:db8::1'));
 });
 
 test('chat adds the Worker’s own prompt, tools, model and key, and ignores any the caller sends', async () => {
@@ -253,6 +301,15 @@ test('the app’s client: streams a chat with tools and sends Gemini’s own tur
   assert.deepEqual(a, { id: 'a', name: 'look', response: { result: 'A screen' } });
   assert.match(b.response.result.url, /handbook\.fca\.org\.uk/);
   assert.deepEqual(c, { name: 'broken', response: { error: 'Oops' } });
+});
+
+test('the app’s client: pairs once, then uses the pass', async () => {
+  let pass = null;
+  const api = createCancara({ url: (await up()).url, clientId: CLIENT, getPass: () => pass });
+  await assert.rejects(api.me(), { code: 'not_allowed' });
+  await assert.rejects(api.pair('999999'), { code: 'not_allowed' });
+  ({ pass } = await api.pair('482913'));
+  assert.equal((await api.me()).tester, 'garry');
 });
 
 test('the app’s client: a picture goes with the latest message only, and stays while tools answer', async () => {

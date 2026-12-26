@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 const MINUTE = 60_000;
+const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
 /** Counts requests in one place, so the limits hold whichever Cloudflare location a phone reaches. */
@@ -25,9 +26,27 @@ export class Limiter extends DurableObject {
       { key: `d${day}:${who}`, limit: perDay, until: (day + 1) * DAY, code: 'daily_limit' },
       { key: `d${day}*`, limit: allPerDay, until: (day + 1) * DAY, code: 'daily_limit' },
     ];
-    const full = windows.filter((w) => this.count(w.key) >= w.limit).at(-1);
-    if (full) return { ok: false, code: full.code, retryAfter: Math.ceil((full.until - now) / 1000) };
+    return this.spend(windows, now);
+  }
+
+  /** Counts a try at a code as wrong. codeWasRight takes it back. */
+  tryCode(from, { perHour, allPerDay }, now = Date.now()) {
+    if (![perHour, allPerDay].every(Number.isFinite)) throw new Error('A limit is not set');
+    return this.spend([
+      { key: `wrong:${from}`, limit: perHour, until: now + HOUR, code: 'slow_down' },
+      { key: 'wrong*', limit: allPerDay, until: now + DAY, code: 'slow_down' },
+    ], now);
+  }
+
+  codeWasRight(from) {
+    this.sql.exec('UPDATE hits SET n = n - 1 WHERE n > 0 AND k IN (?, ?)', `wrong:${from}`, 'wrong*');
+  }
+
+  /** Takes one from every window, or from none. A window runs from its first use, or to the end of the clock minute or day in its key. */
+  spend(windows, now) {
     this.sql.exec('DELETE FROM hits WHERE until <= ?', now);
+    const full = windows.filter((w) => this.count(w.key) >= w.limit).at(-1);
+    if (full) return { ok: false, code: full.code, retryAfter: Math.ceil(((this.sql.exec('SELECT until FROM hits WHERE k = ?', full.key).toArray()[0]?.until ?? full.until) - now) / 1000) };
     for (const w of windows) this.sql.exec('INSERT INTO hits VALUES (?, 1, ?) ON CONFLICT (k) DO UPDATE SET n = n + 1', w.key, w.until);
     return { ok: true };
   }

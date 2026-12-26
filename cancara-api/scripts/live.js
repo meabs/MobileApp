@@ -1,5 +1,5 @@
 // Tries every call against the real services, with made-up money. It uses your Gemini key, so it costs a few pence at most.
-// First run `npm run dev` in another window. Then: CODE=<a tester's code> npm run live [-- http://localhost:8787 [only this check, such as lead]]
+// First run `npm run dev` in another window. Then: CODE=<a tester's pass> npm run live [-- http://localhost:8787 [only this check, such as lead]]
 import { readFileSync } from 'node:fs';
 import { createCancara } from '../client/cancara.js';
 

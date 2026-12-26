@@ -1,32 +1,18 @@
-// Adds or removes a tester. Codes are shown once and only their hashes are kept, in private/testers.json.
-//   npm run tester -- add garry      npm run tester -- remove garry      npm run tester -- list
+// Gives a tester a new 6-digit code on the live API, or takes them off it. The code is shown once and kept only in Cloudflare.
+//   npm run tester -- add sam      npm run tester -- remove sam      npm run tester -- list
+// Adding someone again gives them a new code and signs out their phones. For local use, add --local: it prints a line for .dev.vars.
+import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { hashCode } from '../src/access.js';
 
-const file = fileURLToPath(new URL('../private/testers.json', import.meta.url));
-const testers = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-const [action, name] = process.argv.slice(2);
-const save = () => {
-  mkdirSync(new URL('../private/', import.meta.url), { recursive: true });
-  writeFileSync(file, JSON.stringify(testers), { mode: 0o600 });
-  console.log('To put this live: npx wrangler secret put TESTERS < private/testers.json');
-};
+const [action, name, where] = process.argv.slice(2);
+const secret = `TESTER_${(name ?? '').toUpperCase()}`;
+const wrangler = (args, input) => spawnSync('npx', ['wrangler', 'secret', ...args], { input, encoding: 'utf8', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' } });
+const must = (run) => { if (run.status) { console.error(run.stderr || run.stdout); process.exit(1); } return run.stdout; };
 
-if (action === 'list') console.log(Object.values(testers).join('\n') || 'No testers yet.');
-else if (action === 'add' && /^[a-z0-9-]{1,30}$/.test(name ?? '')) {
-  if (Object.values(testers).includes(name)) { console.error(`${name} already has a code. Remove it first.`); process.exit(1); }
-  // No 0, 1, I, L, O or U, which are easy to misread. 16 of the other 30 characters is about 78 bits.
-  const letters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
-  const code = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => letters[randomInt(letters.length)]).join('')).join('-');
-  testers[await hashCode(code)] = name;
-  save();
-  console.log(`\nCode for ${name}, shown only now: ${code}`);
-} else if (action === 'remove' && Object.values(testers).includes(name)) {
-  for (const [hash, who] of Object.entries(testers)) if (who === name) delete testers[hash];
-  save();
-} else {
-  console.error('Use: add <name>, remove <name> or list. Names are lower-case letters, digits and dashes.');
-  process.exit(1);
-}
+if (action === 'list') console.log(JSON.parse(must(wrangler(['list', '--format', 'json']))).map((s) => s.name).filter((n) => n.startsWith('TESTER_')).map((n) => n.slice(7).toLowerCase()).join('\n') || 'No testers yet.');
+else if (action === 'add' && /^[a-z0-9_]{1,30}$/.test(name ?? '')) {
+  const code = String(randomInt(1_000_000)).padStart(6, '0');
+  if (where === '--local') console.log(`${secret}=${code}`);
+  else { must(wrangler(['put', secret], code)); console.log(`Code for ${name}, shown only now: ${code}`); }
+} else if (action === 'remove' && name) { must(wrangler(['delete', secret], 'y\n')); console.log(`${name} can no longer use the API.`); }
+else { console.error('Use: add <name>, remove <name> or list. Names are lower-case letters, digits and underscores.'); process.exit(1); }
