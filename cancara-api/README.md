@@ -49,6 +49,16 @@ In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v
 
 Gemini's own Google Search was ruled out: it is paid only for the written models, and [its terms](https://ai.google.dev/gemini-api/terms) do not allow parts of results to be collected or mixed with other content.
 
+## Energy bills
+`POST /v1/cheaper` compares an energy bill with the suppliers' own open price lists. It needs no key.
+
+- **Two suppliers only:** Octopus Energy and E.ON Next, set by `ENERGY_SUPPLIERS`. It is never the whole market. Their website terms say nothing about these addresses, so ask both before a real launch. EDF is left out, because its terms do not let others use its name or content without permission.
+- **Fixed, one-rate deals by Direct Debit** that need no electric car, heat pump or smart meter. A deal with an unclear price or leaving fee is left out.
+- **The price cap is in `src/bills.js` and must be changed every quarter.** The present one runs from 1 January to 31 March 2027. After that, variable tariffs get 502 until it is updated. The regional figures came from two independent sites that agree with each other and with Ofgem's average, as Ofgem's own regional table could not be read.
+- **VAT:** household electricity has none until 30 June 2027. The yearly sums add it back from July, and gas always has 5%.
+- **Broadband and mobile** have no free, current source, so it gives Ofcom's links and no prices.
+- Only the first half of a postcode leaves the Worker, and nothing is kept.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.
