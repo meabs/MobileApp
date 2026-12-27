@@ -72,7 +72,7 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
 ## Screens made from a question
-`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, and is the only route that app can use apart from signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must. No step can pay anyone.
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live` and signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must. No step can pay anyone.
 
 - **What is sent:** the question, the date and which names exist in the made-up bank. `names` is refused if it holds an amount. Everything goes in as one piece of JSON, marked as information.
 - **What comes back** is rebuilt from the approved parts in `src/plan.js`. A plan with an unknown widget, agent or formula, or with a link in its words, is refused, and the spare model is asked.
@@ -80,6 +80,14 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Limits:** 60 a day each, 150 for everyone. `SCREENS_DOLLARS_PER_DAY` stops the day's spending: the most an answer could cost is set aside before the model is asked.
 - **Cost:** `GET /v1/me` tells this app how many screens are left, what everyone's have cost today in dollars and where that stops. It counts the price OpenRouter gives, or the most it could be when there is none.
 - **OpenRouter only,** never the Gemini key, with companies that neither keep nor train on what is sent. Nothing is logged.
+
+## Talking to the agent-first app
+`POST /v1/live` gives `cancara-agent-1` a pass for one spoken conversation, like the other apps, with its own instructions and only two tools. `give_task` hands the person's words to the app, which sends them to `/v1/screens` and runs the steps. `team_now` says what the agents are doing.
+
+- **Nothing can be approved aloud.** No tool says yes, changes an agent's limit or sacks one. Those need a tap, so a mishearing can't approve anything.
+- **Its instructions** are `private/chat.agent.md`, kept out of the repository. `npm run ready` checks that they are there.
+- **The figures in tool answers reach Gemini,** unlike with typing. See the free tier's terms below.
+- **Limits** are those of voice for every app: 30 connections a day each, 100 for everyone.
 
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
