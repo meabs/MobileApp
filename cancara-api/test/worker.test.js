@@ -5,6 +5,7 @@ import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
 import { CAP, cheaper, electricityVat } from '../src/bills.js';
 import { isSame } from '../src/shops.js';
+import { keepBacked, PAGES, scoutPage } from '../src/finds.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
@@ -736,4 +737,84 @@ test('bills: the route checks its input, has its own limit, and has no prices fo
   assert.deepEqual((await r.json()).suppliers, ['Octopus Energy', 'E.ON Next']);
   assert.doesNotMatch(JSON.stringify(v.calls), /Secret|garry/i);
   assert.equal(await code(await ask(bill)), 'daily_limit');
+});
+
+const GRANT = { title: 'Warm Home Discount Scheme', details: { parts: [{ slug: 'overview', title: 'Overview', body: '<p>You could get &pound;150 off your electricity bill for winter if you get certain benefits. It’s in England and Wales.</p>' }] } };
+const find = (more) => ({ title: 'Warm Home Discount', summary: 'Money off an electricity bill may be available to people on certain benefits.', needs: ['on_benefits'], nations: ['England', 'Wales'], quote: "You could get £150 off your electricity bill for winter if you get certain benefits.", ...more });
+const PAGE = { slug: 'the-warm-home-discount-scheme', title: GRANT.title, text: 'You could get £150 off your electricity bill for winter if you get certain benefits. It’s in England and Wales.', parts: [{ at: '/overview', title: 'Overview', text: 'You could get £150 off your electricity bill for winter if you get certain benefits. It’s in England and Wales.' }] };
+
+test('finds: only what the page itself backs up is kept', () => {
+  const { kept: [ok], dropped } = keepBacked(PAGE, { finds: [find()] });
+  assert.equal(ok.source.url, 'https://www.gov.uk/the-warm-home-discount-scheme/overview');
+  assert.deepEqual([ok.needs, ok.nations, dropped], [['on_benefits'], ['England', 'Wales'], []]);
+  assert.equal(keepBacked(PAGE, { finds: [find({ summary: 'It may take £150 off a bill.' })] }).kept.length, 1);
+  assert.deepEqual(keepBacked(PAGE, { finds: [find({ nations: ['Scotland', 'England'] })] }).kept[0].nations, ['England']); // the page never names Scotland
+  for (const [why, more] of [['words not on the page', { quote: 'You could get £150 off your gas bill for winter if you like.' }], ['words not on the page', { quote: '£150' }], ['figure not in the words', { summary: 'It may take £500 off a bill.' }],
+    ['figure not in the words', { title: 'Save £1,150' }], ['needs', { needs: [] }], ['needs', { needs: ['is_rich'] }], ['a promise', { summary: 'You’re entitled to money off.' }], ['a promise', { summary: 'You can get money off.' }], ['left out', { summary: 'For a widow on benefits.' }], ['shape', { title: '' }]]) {
+    assert.deepEqual(keepBacked(PAGE, { finds: [find(more)] }), { kept: [], dropped: [{ why, title: more.title ?? 'Warm Home Discount' }] }, JSON.stringify(more));
+  }
+  for (const odd of [null, {}, { finds: 'x' }, { finds: [null, 3] }]) assert.equal(keepBacked(PAGE, odd).kept.length, 0);
+});
+
+const TEAM = { NIGHT_TEAM: 'on', OPENROUTER_API_KEY: 'k', SCOUT_MODELS: 'a/scout,a/spare', CHECK_MODELS: 'b/checker', TEAM_MAX_IN: '0.35', TEAM_MAX_OUT: '2.5' };
+const said = (o, cost = 0.001) => Response.json({ choices: [{ message: { content: JSON.stringify(o) } }], usage: { cost } });
+
+test('finds: the team asks only companies that keep nothing, a second model checks, and refused entries get one more try', async () => {
+  const sent = [];
+  const answers = [new Response('secret account detail', { status: 503 }), said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' })] }), said({ finds: [find({ title: 'Second' })] }), said({ checks: [{ id: 0, supported: true }, { id: 1, supported: false }] })];
+  let spent = 0;
+  const r = await scoutPage(PAGE, TEAM, { spend: (c) => { spent += c; }, fetch: async (url, init) => { sent.push({ url, ...JSON.parse(init.body) }); return answers.shift(); } });
+  assert.deepEqual(sent.map((s) => s.model), ['a/scout', 'a/spare', 'a/scout', 'b/checker']);
+  for (const s of sent) {
+    assert.equal(s.url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.deepEqual(s.provider, { data_collection: 'deny', zdr: true, require_parameters: true, max_price: { prompt: 0.35, completion: 2.5 } });
+  }
+  assert.match(sent[2].messages[1].content, /refused[\s\S]*Second: the title or summary has a figure/);
+  assert.deepEqual(r.finds.map((f) => f.title), ['Warm Home Discount']);
+  assert.deepEqual(r.dropped, [{ why: 'checker', title: 'Second' }]);
+  assert.ok(Math.abs(spent - 0.003) < 1e-9);
+  // With no cost in the answer, the most it could have been is counted.
+  await scoutPage(PAGE, TEAM, { spend: (c) => { spent = c; }, fetch: async () => Response.json({ choices: [{ message: { content: '{"finds":[]}' } }] }) });
+  assert.ok(spent > 0.003);
+});
+
+/** GOV.UK and the models, as a run sees them. */
+const night = (change = {}) => ({ url, body }) => {
+  if (url.includes('/api/content/')) return change.page?.(url) ?? Response.json({ ...GRANT, details: { parts: [{ ...GRANT.details.parts[0], slug: PAGES[url.split('/').at(-1)][0] ?? 'overview' }] } });
+  if (body.model === 'b/checker') return said({ checks: [{ id: 0, supported: true }] });
+  if (url.includes('openrouter')) return said({ finds: [find()] }, change.cost);
+  return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ finds: [find()] }) }] } }] });
+};
+const settled = async (v) => { for (let i = 0; i < 100; i += 1) { const r = await (await v.send('/v1/finds', { body: {} })).json(); if (r.state === 'ready') return r; await new Promise((ok) => setTimeout(ok, 50)); } throw new Error('never finished'); };
+const COUNT = Object.keys(PAGES).length;
+const asked = (v) => v.calls.filter((c) => c.method === 'POST').length;
+
+test('finds: one run serves everyone, once a day, and nothing about a person leaves', async () => {
+  const v = await up({ outside: night(), env: { PER_MINUTE: '200', FINDS_PER_DAY: '120', ALL_FINDS_PER_DAY: '300' } });
+  await v.nightfall();
+  await v.nightfall(); // the same day, so nothing more
+  await v.send('/v1/finds', { body: { name: 'Secret Person', postcode: 'SW1A 1AA' } });
+  const r = await settled(v);
+  assert.deepEqual(r.pages, { read: COUNT, missed: 0, of: COUNT });
+  assert.equal(new Set(r.finds.map((f) => f.id)).size, COUNT);
+  assert.deepEqual(Object.keys(r.finds[0]).sort(), ['id', 'nations', 'needs', 'quote', 'read', 'source', 'summary', 'title']);
+  assert.ok(Date.now() - Date.parse(r.finds[0].read) < 60_000);
+  assert.equal(asked(v), COUNT); // Gemini alone, as the team is off
+  const n = v.calls.length;
+  assert.equal((await v.send('/v1/finds', { body: {}, headers: { ...HEADERS, authorization: `Bearer ${OTHER_PASS}` } })).status, 200);
+  assert.equal(v.calls.length, n);
+  assert.doesNotMatch(JSON.stringify(v.calls), /Secret|SW1A|garry/i);
+  assert.equal((await v.send('/v1/finds')).status, 404);
+  assert.equal((await v.send('/v1/finds', { body: {}, headers: {} })).status, 401);
+});
+
+test('finds: the night’s budget stops the spending, and a broken page doesn’t stop the rest', async () => {
+  // No night has run here, so the first person to ask starts one.
+  const v = await up({ outside: night({ cost: 0.02, page: (url) => (url.endsWith('/pip') ? new Response('no', { status: 500 }) : null) }), env: { ...TEAM, NIGHT_BUDGET: '0.05', PER_MINUTE: '200', FINDS_PER_DAY: '120', ALL_FINDS_PER_DAY: '300' } });
+  const r = await settled(v);
+  assert.equal(r.finds.length, 3); // 2.1 cents a page: the third goes over, and then it stops
+  assert.equal(asked(v), 6);
+  assert.deepEqual(r.pages, { read: 3, missed: COUNT - 3, of: COUNT });
+  assert.ok(r.cost.dollars < 0.07);
+  assert.equal(asked(v), r.cost.answers);
 });

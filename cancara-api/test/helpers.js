@@ -31,13 +31,13 @@ export async function start({ outside = () => new Response('unexpected call', { 
       vars: { TEXT_MODELS: 'test-text, test-spare', LIVE_MODEL: 'test-live' },
       // Set here so that nothing from a developer's own .dev.vars is used.
       secrets: {
-        ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '', TRUELAYER_CLIENT_ID: '', TRUELAYER_CLIENT_SECRET: '', BANK_SEAL: '', SHOP_SEARCH_KEY: '',
+        ALLOWED_ORIGINS: 'capacitor://localhost,https://localhost', GEMINI_API_KEY: 'test-key', FCA_LOOKUPS: 'off', FCA_REGISTER_EMAIL: '', FCA_REGISTER_KEY: '', TRUELAYER_CLIENT_ID: '', TRUELAYER_CLIENT_SECRET: '', BANK_SEAL: '', SHOP_SEARCH_KEY: '', OPENROUTER_API_KEY: '', NIGHT_GAP_MS: '0',
         PASS_KEY: 'test-pass-key', TESTER_GARRY: '482913', TESTER_SAM: '007341', ...env,
       },
     }],
   });
   const url = String((await server.listen()).url).replace(/\/$/, '').replace('localhost', '127.0.0.1');
-  const worker = { url, outside, calls: [], stop: () => server.close() };
+  const worker = { url, outside, calls: [], stop: () => server.close(), nightfall: () => { active = worker; return server.getWorker().scheduled({ cron: '0 3 * * *' }); } };
   worker.send = (path, { body, headers = HEADERS, method = body === undefined ? 'GET' : 'POST' } = {}) => {
     active = worker;
     return realFetch(url + path, { method, redirect: 'manual', headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, body: typeof body === 'string' ? body : JSON.stringify(body) });

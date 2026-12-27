@@ -59,6 +59,17 @@ Gemini's own Google Search was ruled out: it is paid only for the written models
 - **Broadband and mobile** have no free, current source, so it gives Ofcom's links and no prices.
 - Only the first half of a postcode leaves the Worker, and nothing is kept.
 
+## The overnight check
+At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts and refunds on them. `POST /v1/finds` returns the list. It is the same for everyone, so nothing about any person goes to GOV.UK or to a model. Each find has `needs`, and the phone uses those to decide what may be worth checking.
+
+- **Code decides what is kept.** A find is dropped unless its quote is on the page word for word, every figure is in that quote, and it promises nothing.
+- **Two ways to run it, set by `NIGHT_TEAM`.** `off` uses Gemini alone. `on` uses a scout model and a checker from another company, through OpenRouter, and needs `OPENROUTER_API_KEY`.
+- **OpenRouter requests** go only to companies that neither train on nor keep what is sent (`data_collection: deny`, `zdr: true`), and never above `TEAM_MAX_IN` and `TEAM_MAX_OUT`.
+- **Cost:** a page is sent to a model only when its words, the models or the rules have changed. `NIGHT_BUDGET` stops a night's spending, though the page being read when it is reached is finished first. Also set a monthly cap on the key itself.
+- **If a page can't be read,** its last finds are shown for up to seven days, each with the date it was read.
+- **After changing the instructions or the checks,** raise `RULES` in `src/nightly.js`, so that every page is read afresh.
+- **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

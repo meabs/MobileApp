@@ -1,0 +1,70 @@
+import { DurableObject } from 'cloudflare:workers';
+import { PAGES, readPage, scoutPage, teamOn } from './finds.js';
+
+const DAY = 86_400_000;
+const KEEP = 7 * DAY; // how long a page's finds may be shown after it was last read
+const TRIES = 2;
+const RULES = '1'; // change this when the instructions or the checks change, so that every page is read afresh
+const noRedirects = (url, init) => fetch(url, { ...init, redirect: 'manual' });
+const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** One run a night for everyone. It does one page at a time, so that each stays small enough for the free plan's processor time. */
+export class Nightly extends DurableObject {
+  /** Starts a run, unless today's has already started. */
+  async begin(now = Date.now()) {
+    const day = Math.floor(now / DAY);
+    if ((await this.ctx.storage.get('day')) === day) return false;
+    await this.ctx.storage.put({ day, run: { started: now, left: Object.keys(PAGES), tries: 0, asked: 0, spent: 0, missed: [] } });
+    await this.ctx.storage.setAlarm(now);
+    return true;
+  }
+
+  async alarm() {
+    const run = await this.ctx.storage.get('run');
+    if (!run?.left.length) return;
+    const [slug] = run.left;
+    // Counted first, so that a page which breaks this can't hold up the rest for ever.
+    run.tries += 1;
+    await this.ctx.storage.put('run', run);
+    let done = run.tries > TRIES;
+    if (!done) try { await this.read(slug, run); done = true; } catch (e) { console.error('Night check failed', slug, String(e?.message).slice(0, 60)); }
+    if (done || run.tries >= TRIES) {
+      if (run.tries > TRIES || !done) run.missed.push(slug);
+      run.left.shift();
+      run.tries = 0;
+    }
+    if (!run.left.length) run.finished = Date.now();
+    await this.ctx.storage.put('run', run);
+    if (run.left.length) await this.ctx.storage.setAlarm(Date.now() + Number(this.env.NIGHT_GAP_MS));
+  }
+
+  async read(slug, run) {
+    const page = await readPage(slug, noRedirects);
+    const models = teamOn(this.env) ? `${this.env.SCOUT_MODELS}|${this.env.CHECK_MODELS}` : this.env.NIGHT_MODELS;
+    const mark = await hash([RULES, models, page.text].join('\n'));
+    const before = await this.ctx.storage.get(`page:${slug}`);
+    const read = Date.now();
+    // Most nights a page hasn't changed, so no model is asked and nothing is spent.
+    if (before?.mark === mark) return this.ctx.storage.put(`page:${slug}`, { ...before, read });
+    const budget = Number(this.env.NIGHT_BUDGET);
+    if (!Number.isFinite(budget) || run.spent >= budget) throw new Error('budget reached');
+    const { finds, dropped } = await scoutPage(page, this.env, { fetch: noRedirects, spend: (cost) => { run.asked += 1; run.spent += cost; } });
+    return this.ctx.storage.put(`page:${slug}`, { mark, read, finds, dropped: dropped.length });
+  }
+
+  /** What there is to show. It starts a run if last night's never happened. */
+  async finds(now = Date.now()) {
+    const run = await this.ctx.storage.get('run');
+    if (!run || now - run.started > DAY + 3_600_000) await this.begin(now);
+    const latest = (await this.ctx.storage.get('run')) ?? run;
+    const pages = await this.ctx.storage.list({ prefix: 'page:' });
+    const fresh = [...pages].filter(([key, p]) => Object.hasOwn(PAGES, key.slice(5)) && now - p.read < KEEP);
+    return {
+      state: latest.left.length ? 'working' : 'ready',
+      checked: latest.finished ? new Date(latest.finished).toISOString() : null,
+      pages: { read: Object.keys(PAGES).length - latest.left.length - latest.missed.length, missed: latest.missed.length, of: Object.keys(PAGES).length },
+      finds: fresh.flatMap(([key, p]) => p.finds.map((f, i) => ({ id: `${key.slice(5)}-${p.mark.slice(0, 6)}-${i + 1}`, ...f, read: new Date(p.read).toISOString() }))),
+      cost: { dollars: Math.round(latest.spent * 1e5) / 1e5, answers: latest.asked },
+    };
+  }
+}
