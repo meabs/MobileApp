@@ -106,21 +106,16 @@ test('the iPhone app gets only the tools it can run, and the first app keeps all
   const live = v.calls[2].body.bidiGenerateContentSetup;
   const names = (b) => b.tools[0].functionDeclarations.map((t) => t.name);
   assert.deepEqual(names(first).filter((n) => !names(iphone).includes(n)).sort(), ['horse_power', 'negotiate', 'open_screen', 'show_futures']);
-  assert.equal(names(iphone).length, 24);
+  assert.equal(names(iphone).length, 26);
   assert.ok(names(iphone).includes('money_guidance'));
   assert.match(JSON.stringify(first.tools), /horse/);
   assert.doesNotMatch(JSON.stringify(iphone.tools), /horse/);
   assert.deepEqual(live.tools, iphone.tools);
   assert.doesNotMatch(live.systemInstruction.parts[0].text, /link is on screen/);
-  assert.match(iphone.systemInstruction.parts[0].text, /never promise to remember/);
+  assert.deepEqual(names(iphone).filter((n) => !names(first).includes(n)), ['coach', 'remember']);
+  assert.match(iphone.systemInstruction.parts[0].text, /# Coaching[^]*# Remembering/);
+  assert.doesNotMatch(first.systemInstruction.parts[0].text, /# Coaching|# Remembering/);
   assert.equal((await v.send('/v1/me', { headers: { ...HEADERS, 'x-cancara-client': 'cancara-ios-2' } })).status, 401);
-
-  const on = await up({ env: { IPHONE_NEW: 'coach, remember, toString' }, outside: () => streamed([{ text: 'Hi.' }]) });
-  await on.send('/v1/chat', { body: hello, headers });
-  await on.send('/v1/chat', { body: hello });
-  assert.deepEqual(names(on.calls[0].body).filter((n) => !names(iphone).includes(n)), ['coach', 'remember']);
-  assert.match(on.calls[0].body.systemInstruction.parts[0].text, /# Coaching[^]*# Remembering\nCall remember/);
-  assert.deepEqual(on.calls[1].body, first); // the first app never changes
 });
 
 test('a live pass is short, works once, is fixed to Cancara and never holds the key', async () => {

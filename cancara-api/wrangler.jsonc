@@ -16,8 +16,6 @@
     "CLIENT_ID": "cancara-poc-1",
     // The iPhone app has its own, so that it gets the instructions and tools that match what it can do.
     "IPHONE_CLIENT_ID": "cancara-ios-1",
-    // New iPhone tools, once the app on the phone has them: "coach,remember".
-    "IPHONE_NEW": "",
     // In order of preference. The next answers when one is overloaded.
     "TEXT_MODELS": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
     "LIVE_MODEL": "gemini-3.8-live",
