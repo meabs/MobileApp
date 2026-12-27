@@ -1133,9 +1133,11 @@ test('haggling: no side can pass its limit, give it away, or go back on an offer
   const check = (answer, more) => checkTurn(answer, { ...TURN, ...more });
   assert.deepEqual(check(says()), says());
   const theirs = { side: 'theirs', secret: 20, longest: 0 };
+  assert.ok(check(says({ offer: 26, say: 'I’d want £26. Would you pay £26?' }), theirs));
   assert.ok(check(says({ offer: 26, say: 'I can do £26 on a 12 or 24 month contract.', months: 24 }), theirs));
   for (const [answer, more] of [
     [says({ offer: 22, say: 'How about £22?' })], [says({ offer: 19, say: 'How about £19?', months: 24 })], [says({ say: 'I can do £18, or £21 later.' })],
+    [says({ offer: 26, say: 'I’d want to pay £26 a month.' }), { side: 'theirs', secret: 20, longest: 0 }],
     [says({ offer: 19.5, say: 'My limit is higher than this.' }), theirs], [says({ offer: 19, say: 'I can do £19.' }), theirs],
     ...['That is the most I can pay.', 'My budget is tight.', 'I can’t go any higher.', 'This is my final offer.', 'That is more than we can manage.', 'It is outside our reach.', 'I can do £18, cash on collection.', 'I can collect this weekend.', 'The bike is in good nick.', 'That is as high as I can go.', 'I found it for £15 elsewhere.', 'That is 10% off.', 'Twenty one is hard, thirty is worse.', 'Vodafone is cheaper.', 'See www.bad.example'].map((say) => [says({ say })]),
     [says({ offer: 17, say: 'How about £17?' }), { turns: [{ side: 'ours', say: '', offer: 18, months: 0 }, they()] }],
