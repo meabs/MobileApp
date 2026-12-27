@@ -9,19 +9,22 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const out = join(root, 'private/chat.md');
 const iphone = join(root, 'private/chat.iphone.md');
 const agent = join(root, 'private/chat.agent.md');
+const agentOut = join(root, 'private/chat.agent.out.md'); // what is added when it goes into other apps
 const sample = join(root, 'prompts/chat.sample.md');
 const stop = (message) => { console.error(message); process.exit(1); };
 const [arg] = process.argv.slice(2);
 
 if (arg === '--ensure') {
   mkdirSync(join(root, 'private'), { recursive: true });
-  for (const file of [out, iphone, agent]) if (!existsSync(file)) { copyFileSync(sample, file); console.log('Using the sample chat prompt.'); }
+  for (const file of [out, iphone, agent, agentOut]) if (!existsSync(file)) { copyFileSync(sample, file); console.log('Using the sample chat prompt.'); }
 } else if (arg === '--check') {
   if (!existsSync(out) || readFileSync(out, 'utf8') === readFileSync(sample, 'utf8')) stop('The real chat prompt is missing. Run: npm run prompt -- /path/to/cancara');
   if (!existsSync(iphone) || readFileSync(iphone, 'utf8') === readFileSync(sample, 'utf8')) stop('The iPhone app’s chat prompt is missing: private/chat.iphone.md.');
   if (/lloyds/i.test(readFileSync(iphone, 'utf8'))) stop('The iPhone app’s prompt mentions Lloyds.');
-  if (!existsSync(agent) || readFileSync(agent, 'utf8') === readFileSync(sample, 'utf8')) stop('The agent-first app’s prompt is missing: private/chat.agent.md.');
-  if (/lloyds/i.test(readFileSync(agent, 'utf8'))) stop('The agent-first app’s prompt mentions Lloyds.');
+  for (const file of [agent, agentOut]) {
+    if (!existsSync(file) || readFileSync(file, 'utf8') === readFileSync(sample, 'utf8')) stop(`The agent-first app’s prompt is missing: ${file}.`);
+    if (/lloyds/i.test(readFileSync(file, 'utf8'))) stop(`This prompt mentions Lloyds: ${file}.`);
+  }
   console.log('The real chat prompts are in place.');
 } else {
   if (!arg) stop('Say where the app is: npm run prompt -- /path/to/cancara');

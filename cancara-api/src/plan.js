@@ -44,9 +44,14 @@ function copy(shape, v) {
   return !shape.enum || shape.enum.includes(v) ? v : bad('not approved');
 }
 
+const bare = (id) => id.replace(/^\{(.*)\}$/, '$1');
+
 export function checkPlan(answer) {
   const plan = copy(SHAPE, answer);
   const { values, headline, widgets, steps, missing } = plan;
+  // Models sometimes write an id as they would in text, {like_this}.
+  for (const x of [...widgets, ...steps]) x.values = x.values.map(bare);
+  for (const w of widgets) if (w.kind === 'nearby') w.text = ''; // the phone does the matching, so a model can't say what is near
   if (widgets.length > MOST.widgets) bad('too many widgets');
   if (steps.length > MOST.steps) bad('too many steps');
   if (!widgets.length && !missing.trim()) bad('empty');
