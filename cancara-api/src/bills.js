@@ -41,8 +41,9 @@ const bad = (message) => new Problem(400, 'bad_request', message);
 const down = () => new Problem(502, 'unavailable', 'The energy suppliers could not be reached.');
 const pounds = (pence) => Math.round(pence) / 100;
 
+// E.ON Next refuses a request that doesn't say what sent it, and a Worker says nothing by default.
 async function get(url) {
-  const r = await fetch(url, { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(ANSWER_WITHIN) });
+  const r = await fetch(url, { redirect: 'manual', headers: { accept: 'application/json', 'user-agent': 'bill-check/1.0' }, signal: AbortSignal.timeout(ANSWER_WITHIN) });
   if (!r.ok) throw new Error(`status ${r.status}`); // the address and body are never shown
   return r.json();
 }
