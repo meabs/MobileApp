@@ -7,13 +7,13 @@ A small, read-only MCP server that lets an AI assistant check a UK financial fir
 | `find_firm` | Finds a firm's reference number and status by name | FCA Register API | Yes, free |
 | `check_firm` | Checks a firm's status, and compares the name, phone and website a customer was given with the official ones | FCA Register API | Yes, free |
 | `find_rule` | Gives the official page for a rule such as PRIN 2A.2. Link only, not the text | FCA Handbook website | No |
-| `money_guidance` | Savings, ISAs, pensions, tax, benefits, debt, scams | GOV.UK text; MoneyHelper, FCA and FSCS links | No |
+| `money_guidance` | Savings, ISAs, pensions, tax, Council Tax, benefits, debt, scams | GOV.UK text; MoneyHelper, FCA and FSCS links | No |
 
 ## What has been tested
 
 - `npm test` runs against stand-in replies with a made-up firm.
 - **The Register has not been tried live.** Its reply format is taken from the open-source `fca-api` Python client, because the FCA's own documentation could not be opened. Run `npm run live` once you have a key.
-- **GOV.UK works live.** All 15 pages the server reads were fetched successfully on 26 December 2026. `npm run live` repeats that check.
+- **GOV.UK works live.** All 17 pages the server reads were fetched successfully on 27 December 2026. `npm run live` repeats that check.
 
 ## Set up
 

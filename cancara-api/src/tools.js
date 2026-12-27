@@ -62,7 +62,7 @@ const appTools = [
 
 const text = { type: 'string' };
 const GUIDANCE = [
-  { name: 'money_guidance', description: 'Official UK guidance on saving, ISAs, pensions, tax, benefits, debt and scams: GOV.UK text with its source, or links. Call it before stating a real allowance, rate or limit. The first call gives the first section and lists the others.',
+  { name: 'money_guidance', description: 'Official UK guidance on saving, ISAs, pensions, tax, benefits, debt and scams: GOV.UK text with its source, or links. Call it before stating a real allowance, rate or limit. The first call gives the first section and lists the others. If the reply has covers, tell them which nations it is for, and do not apply it anywhere else. Give no tax year unless the text does.',
     parametersJsonSchema: { type: 'object', properties: { topic: { type: 'string', enum: Object.keys(TOPICS) }, section: { type: 'string', description: 'A section id from an earlier reply' } }, required: ['topic'] } },
 ];
 const FCA = [

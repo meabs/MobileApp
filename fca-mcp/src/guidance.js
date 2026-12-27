@@ -3,7 +3,8 @@ import { getJson, SourceError } from './http.js';
 const SITE = 'https://www.gov.uk';
 const mh = (path, title) => ({ title: `MoneyHelper: ${title}`, url: `https://www.moneyhelper.org.uk/en/${path}` });
 
-/** `govuk` pages are read and quoted. `links` are only pointed to: MoneyHelper's terms do not allow its content to be reused here. */
+/** `govuk` pages are read and quoted. `links` are only pointed to: MoneyHelper's terms do not allow its content to be reused here.
+ * `first` is the section to start with, if not the page's own first. `covers` says which nations a page is for, where that is easy to get wrong. */
 export const TOPICS = {
   emergency_savings: { links: [mh('savings/types-of-savings/emergency-savings-how-much-is-enough', 'how much to save for an emergency')] },
   how_to_save: { links: [mh('savings/how-to-save', 'how to save'), mh('savings', 'savings')] },
@@ -20,6 +21,15 @@ export const TOPICS = {
   pension_credit: { govuk: 'pension-credit' },
   universal_credit: { govuk: 'universal-credit' },
   tax_free_childcare: { govuk: 'tax-free-childcare' },
+  council_tax_discounts: {
+    govuk: 'council-tax', first: 'who-has-to-pay',
+    covers: 'England and Wales. The page does not name the nations it covers, but GOV.UK’s page for applying says England and Wales only. If they live in Scotland, do not give these figures as theirs: say this page may not cover Scotland, and to ask their council. Northern Ireland has rates, not Council Tax.',
+    links: [{ title: 'GOV.UK: apply for a Council Tax discount', url: `${SITE}/apply-for-council-tax-discount` }],
+  },
+  council_tax_reduction: {
+    govuk: 'apply-council-tax-reduction',
+    covers: 'Not Northern Ireland, which has a different scheme. The page does not name the nations it covers. Each council runs its own scheme, so amounts depend on where they live.',
+  },
   marriage_allowance: { govuk: 'marriage-allowance' },
   inheritance_tax: { govuk: 'inheritance-tax' },
   debt_help: { govuk: 'options-for-dealing-with-your-debts', links: [mh('money-troubles/dealing-with-debt/debt-advice-locator', 'find free debt advice')] },
@@ -71,16 +81,21 @@ export function createGuidance({ fetch, now = () => new Date() } = {}) {
     if (page.withdrawn_notice?.withdrawn_at || page.withdrawn_notice?.explanation) {
       throw new SourceError(`GOV.UK has withdrawn this page, so it is not quoted. See ${pageUrl}`);
     }
-    const parts = page.details?.parts;
+    // An "apply to your council" page is one short page in three pieces, with no sections of its own.
+    const single = page.document_type === 'local_transaction';
+    const whole = single && ['introduction', 'need_to_know', 'more_information'].map((k) => page.details?.[k] ?? '').join('\n');
+    const parts = single ? (toText(whole) ? [{ slug: 'overview', title: 'Overview', body: whole }] : null) : page.details?.parts;
     if (!parts?.length) throw new SourceError(`GOV.UK has changed how this page is laid out. Read it at ${pageUrl}`);
-    const part = section ? parts.find((p) => p.slug === section) : parts[0];
+    const wanted = section ?? entry.first;
+    const part = wanted ? parts.find((p) => p.slug === wanted) : parts[0];
     if (!part) throw new SourceError(`No such section. Choose from: ${parts.map((p) => p.slug).join(', ')}.`);
 
     return {
       topic,
-      title: `${page.title}: ${part.title}`,
+      title: single ? page.title : `${page.title}: ${part.title}`,
       text: toText(part.body),
-      source_url: `${pageUrl}/${part.slug}`,
+      ...(entry.covers && { covers: entry.covers }),
+      source_url: single ? pageUrl : `${pageUrl}/${part.slug}`,
       last_major_change: page.public_updated_at?.slice(0, 10),
       read_at: now().toISOString(),
       licence: 'Contains public sector information licensed under the Open Government Licence v3.0.',
