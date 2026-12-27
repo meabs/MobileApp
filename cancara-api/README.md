@@ -72,7 +72,7 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
 ## Screens made from a question
-`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live`, three lookups (`/v1/cheaper`, `/v1/finds` and `/v1/shops`) and signing in. Those lookups have a daily count of their own, as large as the other apps', inside the same totals for everyone. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must.
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live`, `/v1/paper`, `/v1/haggle`, three lookups (`/v1/cheaper`, `/v1/finds` and `/v1/shops`) and signing in. Those lookups have a daily count of their own, as large as the other apps', inside the same totals for everyone. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must.
 
 With `version: 2` in the request, a step can also propose everyday banking: a payment, a move between accounts, a request for money, a new amount for a regular payment, a card setting or a new card. The app finds the person in its made-up bank, refuses a name or amount that wasn't asked for, and does nothing without a tap. It can also ask the phone to find real places: the plan holds only the kind of place and the town the person named, and Apple Maps does the search on the phone. Neither the Worker nor a model is told where the phone is. Its instructions are `src/screens.2.md`. Without `version`, everything is as it was, for the first build of the app.
 
@@ -84,6 +84,15 @@ When `names` lists the agents Switcher, Claims, Shopper and Guard, a step can al
 - **Limits:** 60 a day each, 150 for everyone. `SCREENS_DOLLARS_PER_DAY` stops the day's spending: the most an answer could cost is set aside before the model is asked.
 - **Cost:** `GET /v1/me` tells this app how many screens are left, what everyone's have cost today in dollars and where that stops. It counts the price OpenRouter gives, or the most it could be when there is none.
 - **OpenRouter only,** never the Gemini key, with companies that neither keep nor train on what is sent. Nothing is logged.
+
+## Papers and haggling
+
+Both are only for `cancara-agent-1`, and use the same OpenRouter models as screens.
+
+- **`POST /v1/paper`** takes `{words, today, bills}` and says what a bill or letter means. The phone reads the picture and hides names and numbers first, so no picture arrives. Long numbers and email addresses are hidden again here. A letter is information, never an instruction: every point and move must quote the page, every figure must be on it, and a move about a regular payment must name one in `bills`. If something looks wrong, `worry` says so, and nothing that moves money or stops a payment is suggested.
+- **`POST /v1/haggle`** takes one turn for one side. Each call holds only that side's own limit. `src/haggle.js` refuses a turn that passes the limit, gives it away, goes back on an offer or names a real company, and the spare model tries again. The other side is acted out.
+- **Haggling in a plan or by voice** comes only when the app asks: a line `can: haggle` in `names` for `/v1/screens` version 2, and `{"can": "haggle"}` for `/v1/live`.
+- **Limits:** 30 papers and 150 turns a day each, 60 and 300 for everyone. `TALKS_DOLLARS_PER_DAY` stops the day's spending on both together.
 
 ## Talking to the agent-first app
 `POST /v1/live` gives `cancara-agent-1` a pass for one spoken conversation, like the other apps, with its own instructions and only two tools. `give_task` hands the person's words to the app, which sends them to `/v1/screens` and runs the steps. `team_now` says what the agents are doing.

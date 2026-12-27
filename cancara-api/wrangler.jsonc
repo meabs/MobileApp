@@ -18,7 +18,7 @@
     "CLIENT_ID": "cancara-poc-1",
     // The iPhone app has its own, so that it gets the instructions and tools that match what it can do.
     "IPHONE_CLIENT_ID": "cancara-ios-1",
-    // The agent-first app, which has /v1/screens, /v1/live and three lookups: cheaper, finds and shops.
+    // The agent-first app, which has /v1/screens, /v1/live, /v1/paper, /v1/haggle and three lookups: cheaper, finds and shops.
     "AGENT_CLIENT_ID": "cancara-agent-1",
     // In order of preference. The next answers when one is overloaded.
     "TEXT_MODELS": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
@@ -59,6 +59,12 @@
     "SCREENS_PER_DAY": "60",
     "ALL_SCREENS_PER_DAY": "150",
     "SCREENS_DOLLARS_PER_DAY": "0.15",
+    // Reading a bill or letter, and turns of a haggle, with the same models. They share a day's spending stop, in dollars.
+    "PAPER_PER_DAY": "30",
+    "ALL_PAPER_PER_DAY": "60",
+    "HAGGLE_PER_DAY": "150",
+    "ALL_HAGGLE_PER_DAY": "300",
+    "TALKS_DOLLARS_PER_DAY": "0.10",
     "LIVE_PER_DAY": "30",
     "ALL_LIVE_PER_DAY": "100"
   }
