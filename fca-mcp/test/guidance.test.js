@@ -45,6 +45,7 @@ test('the Council Tax discounts topic starts with living alone, and says which n
   assert.match(r.text, /25% off/);
   assert.equal(r.source_url, 'https://www.gov.uk/council-tax/who-has-to-pay');
   assert.match(r.covers, /England and Wales.*Scotland.*Northern Ireland/);
+  assert.match(r.covers_for_you, /England and Wales.*you live in Scotland.*Northern Ireland/);
   assert.match((await guidance.get({ topic: 'council_tax_discounts', section: 'working-out-your-council-tax' })).text, /Bands/);
   assert.equal((await make().guidance.get({ topic: 'isas' })).covers, undefined);
 });
@@ -57,6 +58,7 @@ test('a page with no sections, for applying to a council, is read whole', async 
   assert.equal(r.title, 'Apply for Council Tax Reduction');
   assert.equal(r.source_url, 'https://www.gov.uk/apply-council-tax-reduction');
   assert.match(r.covers, /Not Northern Ireland/);
+  assert.match(r.covers_for_you, /Northern Ireland has a different scheme.*you live/);
   await assert.rejects(from({ ...page, details: {} }).get({ topic: 'council_tax_reduction' }), /changed how this page is laid out/);
 });
 

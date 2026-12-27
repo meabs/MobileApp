@@ -4,7 +4,7 @@ const SITE = 'https://www.gov.uk';
 const mh = (path, title) => ({ title: `MoneyHelper: ${title}`, url: `https://www.moneyhelper.org.uk/en/${path}` });
 
 /** `govuk` pages are read and quoted. `links` are only pointed to: MoneyHelper's terms do not allow its content to be reused here.
- * `first` is the section to start with, if not the page's own first. `covers` says which nations a page is for, where that is easy to get wrong. */
+ * `first` is the section to start with, if not the page's own first. `covers` says which nations a page is for, where that is easy to get wrong, in words for the model. `coversForYou` says it to the person. */
 export const TOPICS = {
   emergency_savings: { links: [mh('savings/types-of-savings/emergency-savings-how-much-is-enough', 'how much to save for an emergency')] },
   how_to_save: { links: [mh('savings/how-to-save', 'how to save'), mh('savings', 'savings')] },
@@ -24,11 +24,13 @@ export const TOPICS = {
   council_tax_discounts: {
     govuk: 'council-tax', first: 'who-has-to-pay',
     covers: 'England and Wales. The page does not name the nations it covers, but GOV.UK’s page for applying says England and Wales only. If they live in Scotland, do not give these figures as theirs: say this page may not cover Scotland, and to ask their council. Northern Ireland has rates, not Council Tax.',
+    coversForYou: 'This is for England and Wales. If you live in Scotland, these figures may not apply to you, so ask your council. Northern Ireland has rates, not Council Tax.',
     links: [{ title: 'GOV.UK: apply for a Council Tax discount', url: `${SITE}/apply-for-council-tax-discount` }],
   },
   council_tax_reduction: {
     govuk: 'apply-council-tax-reduction',
     covers: 'Not Northern Ireland, which has a different scheme. The page does not name the nations it covers. Each council runs its own scheme, so amounts depend on where they live.',
+    coversForYou: 'Northern Ireland has a different scheme. Everywhere else, each council runs its own scheme, so what you could get depends on where you live.',
   },
   marriage_allowance: { govuk: 'marriage-allowance' },
   inheritance_tax: { govuk: 'inheritance-tax' },
@@ -94,7 +96,7 @@ export function createGuidance({ fetch, now = () => new Date() } = {}) {
       topic,
       title: single ? page.title : `${page.title}: ${part.title}`,
       text: toText(part.body),
-      ...(entry.covers && { covers: entry.covers }),
+      ...(entry.covers && { covers: entry.covers, covers_for_you: entry.coversForYou }),
       source_url: single ? pageUrl : `${pageUrl}/${part.slug}`,
       last_major_change: page.public_updated_at?.slice(0, 10),
       read_at: now().toISOString(),
