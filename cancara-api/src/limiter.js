@@ -68,6 +68,11 @@ export class Limiter extends DurableObject {
     this.sql.exec('UPDATE hits SET n = MAX(0, n - ? + ?) WHERE k = ?', held, Math.ceil(cost * 1e6), key);
   }
 
+  /** The day's spending so far, in dollars, with what is set aside for answers still being made. */
+  spent(now = Date.now()) {
+    return this.count(`spent${Math.floor(now / DAY)}*`) / 1e6;
+  }
+
   left(who, { perDay, allPerDay }, now = Date.now()) {
     const day = Math.floor(now / DAY);
     return Math.max(0, Math.min(perDay - this.count(`d${day}:${who}`), allPerDay - this.count(`d${day}*`)));

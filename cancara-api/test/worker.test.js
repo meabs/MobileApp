@@ -864,7 +864,8 @@ test('finds: an "or" on the page is never an "and" on the phone', () => {
 const AGENT = { ...HEADERS, 'x-cancara-client': 'cancara-agent-1' };
 const value = (more) => ({ id: 'coffee', kind: 'find', label: 'Coffee', unit: 'pounds', source: 'payments', field: 'amount', measure: 'sum', category: 'Coffee', name: '', direction: 'out', period: 'last_month', by: 'none', formula: '', guess: 0, low: 0, high: 0, ...more });
 const widget = (more) => ({ kind: 'figure', title: 'Coffee last month', text: '', values: ['coffee'], agent: '', ...more });
-const plan = (more) => ({ values: [value()], headline: { test: 'coffee', yes: 'You spent {coffee} on coffee.', no: 'You bought no coffee.' }, widgets: [widget()], missing: '', ...more });
+const step = (more) => ({ agent: 'Cash', say: 'Checking what coffee costs', tool: 'look', name: '', formula: '', values: ['coffee'], ...more });
+const plan = (more) => ({ values: [value()], headline: { test: 'coffee', yes: 'You spent {coffee} on coffee.', no: 'You bought no coffee.' }, widgets: [widget()], steps: [step()], missing: '', ...more });
 const ASKED = { question: 'How much do I spend on coffee?', today: '2026-12-27', names: 'payees: Booking.com, Bean There; categories: Coffee' };
 const SCREENS = { OPENROUTER_API_KEY: 'k', SCREEN_MODELS: 'a/screen,b/spare' };
 
@@ -874,8 +875,14 @@ test('screens: a plan is rebuilt from the approved parts, and refused if it step
   assert.deepEqual(checkPlan({ ...plan({ widgets: [{ ...widget({ agent: 'Cash' }), action: 'pay' }] }), script: 'x' }), plan());
   assert.ok(checkPlan(plan({ widgets: [widget({ title: 'Booking.com' })] })));
   assert.ok(checkPlan(plan({ values: [value(), value({ id: 'left', kind: 'work', formula: 'max(0, take_home(0.8) - coffee * 12)' })] })));
-  assert.ok(checkPlan({ values: [], headline: { test: '', yes: '', no: '' }, widgets: [], missing: 'That isn’t about your money.' }));
+  assert.ok(checkPlan({ values: [], headline: { test: '', yes: '', no: '' }, widgets: [], steps: [], missing: 'That isn’t about your money.' }));
+  // An agent hired by the person can have any name, and six steps are enough for a task.
+  const six = Array(6).fill(step({ agent: 'Lisbon', tool: 'save', name: 'Bike', formula: 'min(50, coffee)', values: [] }));
+  assert.deepEqual(checkPlan(plan({ steps: six })).steps, six);
+  assert.ok(checkPlan(plan({ values: [value({ source: 'regular', field: 'rise', direction: 'any' })] })));
   const wrong = {
+    'a step that pays': plan({ steps: [step({ tool: 'pay' })] }), 'seven steps': plan({ steps: Array(7).fill(step()) }), 'no agent': plan({ steps: [step({ agent: ' ' })] }), 'a silent step': plan({ steps: [step({ say: '' })] }),
+    'code in a step': plan({ steps: [step({ formula: 'pay(1)' })] }), 'link in a step': plan({ steps: [step({ say: 'See www.bad.example' })] }), 'odd id in a step': plan({ steps: [step({ values: ['a b'] })] }), 'no steps at all': { ...plan(), steps: undefined },
     widget: plan({ widgets: [widget({ kind: 'web_page' })] }), agent: plan({ widgets: [widget({ kind: 'job', agent: 'Transfers' })] }), 'job for nobody': plan({ widgets: [widget({ kind: 'job' })] }),
     source: plan({ values: [value({ source: 'passwords' })] }), call: plan({ values: [value({ formula: 'fetch(1)' })] }), code: plan({ headline: { test: 'a;b', yes: '', no: '' } }),
     link: plan({ widgets: [widget({ text: 'See https://bad.example' })] }), markup: plan({ missing: '<b>x</b>' }), 'twice the same id': plan({ values: [value(), value()] }), 'odd id': plan({ values: [value({ id: '__proto__ x' })] }),
@@ -900,7 +907,10 @@ test('screens: only OpenRouter is asked, with the question as data, and only for
   // The second try.
   assert.equal((await v.send('/v1/screens', { body: { ...ASKED, plan: JSON.stringify(plan()), faults: 'coffee has no payments' }, headers: AGENT })).status, 200);
   assert.match(v.calls[1].body.messages[1].content, /coffee has no payments[\s\S]*whole plan again/);
-  assert.equal(v.calls.length, 2);
+  // One from before there were steps can still be put right.
+  const { steps, ...older } = plan();
+  assert.equal((await v.send('/v1/screens', { body: { ...ASKED, plan: JSON.stringify(older), faults: 'x' }, headers: AGENT })).status, 200);
+  assert.equal(v.calls.length, 3);
   for (const body of [{}, { ...ASKED, question: ' ' }, { ...ASKED, question: 'x'.repeat(401) }, { ...ASKED, names: 'Rent £900' }, { ...ASKED, plan: '{}', faults: 'x' }, { ...ASKED, faults: 'x' }, { ...ASKED, today: 5 }]) {
     assert.equal((await v.send('/v1/screens', { body, headers: AGENT })).status, 400);
   }
@@ -909,7 +919,7 @@ test('screens: only OpenRouter is asked, with the question as data, and only for
   assert.equal((await v.send('/v1/chat', { body: { contents: [] }, headers: AGENT })).status, 404);
   assert.equal((await v.send('/v1/me', { headers: AGENT })).status, 200);
   assert.equal((await v.send('/v1/screens', { body: ASKED, headers: { 'x-cancara-client': 'cancara-agent-1' } })).status, 401);
-  assert.equal(v.calls.length, 2);
+  assert.equal(v.calls.length, 3);
 });
 
 test('screens: the spare model answers when the first fails or strays, and never Gemini', async () => {
@@ -932,6 +942,9 @@ test('screens: its allowance and the day’s spending stop are its own', async (
   // Up to 0.7 cents is set aside for each, and 0.4 is what it cost.
   assert.deepEqual([(await go()).status, (await go()).status, (await go()).status], [200, 200, 429]);
   assert.equal(v.calls.length, 2);
+  // The app can see what the day has cost everyone, and a refused try still counts as one of its 60. The other apps' answer is as it was.
+  assert.deepEqual((await (await v.send('/v1/me', { headers: AGENT })).json()).screens, { left: 57, spentToday: 0.008, stopsAt: 0.012 });
+  assert.deepEqual(Object.keys(await (await v.send('/v1/me')).json()), ['tester', 'left', 'liveLeft']);
   // Six at once: the first sets its share aside before it is answered, so the others are refused.
   const many = await up({ outside: () => new Promise((ok) => { setTimeout(() => ok(said(plan(), 0.0001)), 700); }), env: { ...SCREENS, SCREENS_DOLLARS_PER_DAY: '0.012' } });
   const all = await Promise.all(Array.from({ length: 6 }, () => many.send('/v1/screens', { body: ASKED, headers: AGENT })));

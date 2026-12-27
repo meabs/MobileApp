@@ -72,12 +72,13 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
 ## Screens made from a question
-`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, and is the only route that app can use apart from signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, and which approved widgets show them. The app does the sums.
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, and is the only route that app can use apart from signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must. No step can pay anyone.
 
 - **What is sent:** the question, the date and which names exist in the made-up bank. `names` is refused if it holds an amount. Everything goes in as one piece of JSON, marked as information.
 - **What comes back** is rebuilt from the approved parts in `src/plan.js`. A plan with an unknown widget, agent or formula, or with a link in its words, is refused, and the spare model is asked.
 - **Second try:** the app checks that a plan works with its data. If not, it sends `plan` and `faults` back once. That counts as another request.
 - **Limits:** 60 a day each, 150 for everyone. `SCREENS_DOLLARS_PER_DAY` stops the day's spending: the most an answer could cost is set aside before the model is asked.
+- **Cost:** `GET /v1/me` tells this app how many screens are left, what everyone's have cost today in dollars and where that stops. It counts the price OpenRouter gives, or the most it could be when there is none.
 - **OpenRouter only,** never the Gemini key, with companies that neither keep nor train on what is sent. Nothing is logged.
 
 ## Before UK testers use it
