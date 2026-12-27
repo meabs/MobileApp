@@ -7,7 +7,7 @@ import { CAP, cheaper, electricityVat } from '../src/bills.js';
 import { isSame } from '../src/shops.js';
 import { keepBacked, nameFinds, PAGES, scoutPage, splitEither } from '../src/finds.js';
 import { checkPlan } from '../src/plan.js';
-import { AGENT_TOOLS } from '../src/tools.js';
+import { AGENT_OUT_TOOLS, AGENT_TOOLS } from '../src/tools.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
@@ -161,10 +161,24 @@ test('the agent-first app can talk, but its voice can only pass on a task or ask
   assert.deepEqual(setup.sessionResumption, { handle: 'h1' });
   assert.match(setup.systemInstruction.parts[0].text, /Speaking aloud/);
   assert.doesNotMatch(setup.systemInstruction.parts[0].text, /Say yes to everything|# Real facts|# Coaching|link is on screen/);
+  // Going into other apps adds two tools and more instructions, and still nothing that approves.
+  await v.send('/v1/live', { body: { out: true, handle: 'h2' }, headers });
+  const out = v.calls[1].body.bidiGenerateContentSetup;
+  assert.deepEqual(out.tools, [{ functionDeclarations: AGENT_OUT_TOOLS }]);
+  assert.deepEqual(AGENT_OUT_TOOLS.map((t) => t.name), ['give_task', 'team_now', 'read_screen', 'ask_agent']);
+  assert.deepEqual(AGENT_OUT_TOOLS[0].parametersJsonSchema.properties, {}); // so no words from a screen can become a task
+  assert.deepEqual(out.sessionResumption, { handle: 'h2' });
+  assert.ok(out.systemInstruction.parts[0].text.length > setup.systemInstruction.parts[0].text.length);
+  await v.send('/v1/live', { body: { out: false, handle: 'h1' }, headers });
+  assert.deepEqual(v.calls[2].body.bidiGenerateContentSetup, setup);
+  assert.equal((await v.send('/v1/live', { body: { out: 'yes' }, headers })).status, 400);
+  // The other apps take no notice of it.
+  for (const body of [{}, { out: true }]) await v.send('/v1/live', { body, headers: { ...headers, 'x-cancara-client': 'cancara-ios-1' } });
+  assert.deepEqual(v.calls[3].body.bidiGenerateContentSetup, v.calls[4].body.bidiGenerateContentSetup);
   for (const path of ['/v1/chat', '/v1/jobs/plan', '/v1/lookup/money_guidance', '/v1/banks/start', '/v1/shops', '/v1/cheaper', '/v1/finds']) {
     assert.equal((await v.send(path, { body: {}, headers })).status, 404, path);
   }
-  assert.equal(v.calls.length, 1);
+  assert.equal(v.calls.length, 5);
 });
 
 test('bad requests are refused before Gemini is called or the allowance is used', async () => {
@@ -900,6 +914,9 @@ test('screens: a plan is rebuilt from the approved parts, and refused if it step
   const six = Array(6).fill(step({ agent: 'Lisbon', tool: 'save', name: 'Bike', formula: 'min(50, coffee)', values: [] }));
   assert.deepEqual(checkPlan(plan({ steps: six })).steps, six);
   assert.ok(checkPlan(plan({ values: [value({ source: 'regular', field: 'rise', direction: 'any' })] })));
+  // Brackets round an id are taken off, and nothing is said about what is near.
+  const tidy = checkPlan(plan({ widgets: [widget({ values: ['{coffee}'] }), widget({ kind: 'nearby', text: 'Close to you' })], steps: [step({ values: ['{coffee}'] })] }));
+  assert.deepEqual([tidy.widgets[0].values, tidy.steps[0].values, tidy.widgets[1].text], [['coffee'], ['coffee'], '']);
   const wrong = {
     'a step that pays': plan({ steps: [step({ tool: 'pay' })] }), 'seven steps': plan({ steps: Array(7).fill(step()) }), 'no agent': plan({ steps: [step({ agent: ' ' })] }), 'a silent step': plan({ steps: [step({ say: '' })] }),
     'code in a step': plan({ steps: [step({ formula: 'pay(1)' })] }), 'link in a step': plan({ steps: [step({ say: 'See www.bad.example' })] }), 'odd id in a step': plan({ steps: [step({ values: ['a b'] })] }), 'no steps at all': { ...plan(), steps: undefined },
@@ -909,6 +926,30 @@ test('screens: a plan is rebuilt from the approved parts, and refused if it step
     'a part missing': plan({ headline: { test: '', yes: '' } }), number: plan({ values: [value({ guess: '9' })] }), nothing: plan({ widgets: [] }), 'too many': plan({ widgets: Array(5).fill(widget()) }), long: plan({ missing: 'x'.repeat(401) }), null: null, list: [],
   };
   for (const [name, p] of Object.entries(wrong)) assert.throws(() => checkPlan(p), /^Error: plan: /, name);
+});
+
+const step2 = (more) => step({ tool: 'pay', say: 'Getting the payment ready', name: 'Sam', formula: '20', values: [], from: '', when: '', every: 'once', setting: '', on: 'yes', note: '', ...more });
+const plan2 = (more) => plan({ values: [], headline: { test: '', yes: 'Ready for you to check', no: '' }, widgets: [], steps: [step2()], ...more });
+
+test('screens: everyday banking is only proposed when the app asks for version 2, and the first build gets what it always did', async () => {
+  // With a step, nothing else is needed. The app asks for a name or an amount that is missing.
+  for (const steps of [[step2()], [step2({ name: '', formula: '' })], [step2({ tool: 'move', name: 'Current account', from: 'Rainy day' })], [step2({ when: '2027-01-01', every: 'month', note: 'Rent' })],
+    [step2({ tool: 'set', setting: 'frozen', name: '' }), step2({ tool: 'replace', name: '' })]]) assert.deepEqual(checkPlan(plan2({ steps }), 2), plan2({ steps }));
+  const found = plan2({ values: [{ ...value({ by: 'each' }), about: 39 }], widgets: [widget({ kind: 'list' })] });
+  assert.deepEqual(checkPlan(found, 2), found);
+  const wrong = { nothing: plan2({ steps: [] }), day: plan2({ steps: [step2({ when: 'Friday' })] }), link: plan2({ steps: [step2({ note: 'https://bad.example' })] }), markup: plan2({ steps: [step2({ from: '<b>' })] }),
+    setting: plan2({ steps: [step2({ setting: 'pin' })] }), every: plan2({ steps: [step2({ every: 'hour' })] }), 'an old plan': plan() };
+  for (const [name, p] of Object.entries(wrong)) assert.throws(() => checkPlan(p, 2), /^Error: plan: /, name);
+  assert.throws(() => checkPlan(plan2()), /^Error: plan: /); // the first build never gets one
+
+  const v = await up({ outside: ({ body }) => said(body.messages[0].content.includes('- pay:') ? plan2() : plan(), 0.0001), env: SCREENS });
+  const go = async (more) => { const r = await v.send('/v1/screens', { body: { ...ASKED, ...more }, headers: AGENT }); return r.status === 200 ? (await r.json()).plan : r.status; };
+  assert.deepEqual(await go({ question: 'send sam 20', version: 2 }), plan2());
+  assert.deepEqual(await go({}), plan());
+  assert.deepEqual(await go({ version: 2, plan: JSON.stringify(plan2()), faults: 'There are two people called Sam' }), plan2());
+  const tools = v.calls.map((c) => c.body.response_format.json_schema.schema.properties.steps.items.properties.tool.enum.includes('pay'));
+  assert.deepEqual(tools, [true, false, true]);
+  for (const version of [3, '2', 0, null, 'constructor']) assert.equal(await go({ version }), 400);
 });
 
 test('screens: only OpenRouter is asked, with the question as data, and only for the agent-first app', async () => {

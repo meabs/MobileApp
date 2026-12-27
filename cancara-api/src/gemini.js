@@ -1,9 +1,10 @@
 import AGENT_VOICE from '../private/chat.agent.md';
+import AGENT_OUT from '../private/chat.agent.out.md';
 import IPHONE_CHAT from '../private/chat.iphone.md';
 import CHAT from '../private/chat.md';
 import { JOBS } from './jobs.js';
 import { Problem } from './problem.js';
-import { AGENT_TOOLS, lookupsFor, toolsFor } from './tools.js';
+import { AGENT_OUT_TOOLS, AGENT_TOOLS, lookupsFor, toolsFor } from './tools.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
@@ -24,7 +25,11 @@ This is a live spoken conversation. Keep each reply to one to three short senten
 
 const bad = (message) => new Problem(400, 'bad_request', message);
 const system = (text) => ({ parts: [{ text }] });
-const tools = (env, app) => [{ functionDeclarations: app === 'agent' ? AGENT_TOOLS : toolsFor(env, app) }];
+const tools = (env, app) => [{ functionDeclarations: toolsFor(env, app) }];
+/** What a spoken conversation is: its instructions and tools. `out` is the agent-first app going with the person into other apps. */
+const voice = (env, app, out) => (app === 'agent'
+  ? { says: `${AGENT_VOICE.trim()}${out ? `\n\n${AGENT_OUT.trim()}` : ''}`, tools: [{ functionDeclarations: out ? AGENT_OUT_TOOLS : AGENT_TOOLS }] }
+  : { says: persona(env, app), tools: tools(env, app) });
 const IPHONE_ONLY = `
 
 # Coaching
@@ -146,13 +151,15 @@ export async function write(request, env) {
   }
 }
 
-export function liveSetup({ handle }, env, app) {
+export function liveSetup({ handle, out }, env, app) {
   if (handle !== undefined && (typeof handle !== 'string' || !handle || handle.length > 4096)) throw bad('"handle" is not valid.');
+  if (app === 'agent' && out !== undefined && typeof out !== 'boolean') throw bad('"out" must be true or false.');
+  const { says, tools: uses } = voice(env, app, out);
   return {
     model: `models/${env.LIVE_MODEL}`,
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.VOICE } } } },
-    systemInstruction: system((app === 'agent' ? AGENT_VOICE.trim() : persona(env, app)) + spoken(app)),
-    tools: tools(env, app),
+    systemInstruction: system(says + spoken(app)),
+    tools: uses,
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     contextWindowCompression: { slidingWindow: {} },
