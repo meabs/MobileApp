@@ -51,6 +51,23 @@ export class Limiter extends DurableObject {
     return { ok: true };
   }
 
+  /** Sets aside the most something could cost, in dollars, or refuses if the day's stop could be passed. Counted in millionths. */
+  hold(most, perDay, now = Date.now()) {
+    if (![most, perDay].every(Number.isFinite)) throw new Error('A limit is not set');
+    const day = Math.floor(now / DAY);
+    const key = `spent${day}*`;
+    const held = Math.ceil(most * 1e6);
+    this.sql.exec('DELETE FROM hits WHERE until <= ?', now);
+    if (this.count(key) + held > perDay * 1e6) return { ok: false, retryAfter: Math.ceil(((day + 1) * DAY - now) / 1000) };
+    this.sql.exec('INSERT INTO hits VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET n = n + excluded.n', key, held, (day + 1) * DAY);
+    return { ok: true, key, held };
+  }
+
+  /** Swaps what was set aside for what it really cost. */
+  settle({ key, held }, cost) {
+    this.sql.exec('UPDATE hits SET n = MAX(0, n - ? + ?) WHERE k = ?', held, Math.ceil(cost * 1e6), key);
+  }
+
   left(who, { perDay, allPerDay }, now = Date.now()) {
     const day = Math.floor(now / DAY);
     return Math.max(0, Math.min(perDay - this.count(`d${day}:${who}`), allPerDay - this.count(`d${day}*`)));

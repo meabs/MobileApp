@@ -1,5 +1,6 @@
 import { getJson } from '../../fca-mcp/src/http.js';
 import { toText } from '../../fca-mcp/src/guidance.js';
+import { first, list } from './openrouter.js';
 
 /**
  * The overnight check: what support and refunds exist, read from GOV.UK and nowhere else.
@@ -7,9 +8,7 @@ import { toText } from '../../fca-mcp/src/guidance.js';
  * A model only proposes. Code then drops anything whose exact words or figures are not on the page.
  */
 const SITE = 'https://www.gov.uk';
-const MODEL_ANSWER_WITHIN = 45_000;
 const MAX_FINDS = 5;
-const MAX_TOKENS = 1_500;
 const MAX_PAGE = 24_000; // characters
 const LICENCE = 'Contains public sector information licensed under the Open Government Licence v3.0.';
 
@@ -137,41 +136,6 @@ export function keepBacked(page, answer) {
     else kept.push({ title, summary, needs, nations, quote, source: { title: `GOV.UK: ${page.title}`, url: `${SITE}/${page.slug}`, section: `${SITE}/${page.slug}${page.parts[part].at}`, licence: LICENCE } });
   }
   return { kept, dropped };
-}
-
-const readJson = (text) => { try { return JSON.parse(String(text).replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { throw new Error('not JSON'); } };
-async function post(url, headers, body, fetch) {
-  const r = await fetch(url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(MODEL_ANSWER_WITHIN), headers: { 'content-type': 'application/json', ...headers }, body: say(body) });
-  if (!r.ok) throw new Error(`status ${r.status}`); // never the body, which can hold account details
-  return r.json();
-}
-
-/**
- * https://openrouter.ai/docs/guides/routing/provider-selection
- * Only companies that neither train on what is sent nor keep it, and never above the price set here (dollars for a million tokens).
- */
-export async function askOpenRouter(ask, model, env, fetch) {
-  const r = await post('https://openrouter.ai/api/v1/chat/completions', { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, {
-    model, max_tokens: MAX_TOKENS, reasoning: { effort: ask.effort },
-    messages: [{ role: 'system', content: ask.system }, { role: 'user', content: ask.user }],
-    response_format: { type: 'json_schema', json_schema: { name: ask.name, strict: true, schema: ask.shape } },
-    provider: { data_collection: 'deny', zdr: true, require_parameters: true, max_price: { prompt: Number(env.TEAM_MAX_IN), completion: Number(env.TEAM_MAX_OUT) } },
-  }, fetch);
-  // A missing cost is counted as the most it could have been, so that the budget still holds.
-  const most = (ask.system.length + ask.user.length) / 2e6 * Number(env.TEAM_MAX_IN) + MAX_TOKENS / 1e6 * Number(env.TEAM_MAX_OUT);
-  const cost = Number.isFinite(r.usage?.cost) ? r.usage.cost : most;
-  try { return { answer: readJson(r.choices?.[0]?.message?.content), cost }; } catch (e) { throw Object.assign(e, { cost }); }
-}
-
-const list = (s) => String(s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-
-/** The first model on the list that answers. */
-async function first(models, ask, env, fetch, spend) {
-  let failure = new Error('no model');
-  for (const model of models) {
-    try { const { answer, cost } = await askOpenRouter(ask, model, env, fetch); spend(cost); return answer; } catch (e) { spend(e.cost ?? 0); failure = e; }
-  }
-  throw failure;
 }
 
 const words = (s) => new Set(s.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
