@@ -6,7 +6,7 @@ import { SOURCEBOOKS } from '../../fca-mcp/src/handbook.js';
  * those need a tap, so that a mishearing can't approve anything.
  */
 export const AGENT_TOOLS = [
-  { name: 'give_task', description: 'Hands a task or a question about the person’s money to the team, and returns the answer, what each agent did, and what is waiting for the person to tap. It also covers everyday banking: sending, moving or asking for money, regular payments, cards, and finding a payment, and finding a real place, such as a coffee shop in a town. It approves nothing.',
+  { name: 'give_task', description: 'Hands a task or a question about the person’s money to the team, and returns the answer, what each agent did, and what is waiting for the person to tap. It also covers everyday banking: sending, moving or asking for money, regular payments, cards, and finding a payment, and finding a real place, such as a coffee shop in a town. And cheaper energy, whether a product’s price is good, and help or refunds they may be missing. It approves nothing.',
     parametersJsonSchema: { type: 'object', properties: { task: { type: 'string', description: 'What they asked for, in their words, tidied up. Keep names and amounts exactly as they said them. Under 400 characters.' } }, required: ['task'] } },
   { name: 'team_now', description: 'Returns each agent’s name, its limit, what it is doing and what is waiting for the person to tap. Changes nothing.',
     parametersJsonSchema: { type: 'object', properties: {}, required: [] } },

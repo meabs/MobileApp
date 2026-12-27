@@ -45,7 +45,7 @@ In TrueLayer's Console, register `https://cancara-api.garrymeaburn.workers.dev/v
 - **Fake shops.** A price more than 30% below the usual one is left out when there are three or more shops. That is a rough check: it does not show that a shop is real.
 - **Coverage varies.** Tried with ten items on 26 December 2026: popular electronics and appliances gave two to four shops, while a MacBook, a TV and an armchair gave none.
 - **Only the product's name is sent**, and nothing is kept: [Brave's terms](https://api-dashboard.search.brave.com/terms-of-service) do not allow results to be stored. For a real launch, they also ask for a written agreement with each person using the app.
-- **Limits.** 30 price checks a day each and 100 for everyone, counted apart from chat. Each uses two of Brave's searches, at $5 per 1,000 after $5 of free credit a month, so about 500 checks a month are free.
+- **Limits.** 30 price checks a day each and 100 for everyone, counted apart from chat. Each uses two of Brave's searches, at $5 per 1,000 after $5 of free credit a month, so about 500 checks a month are free. `ALL_SHOPS_PER_MONTH` stops everyone's checks at 450 in a calendar month.
 
 Gemini's own Google Search was ruled out: it is paid only for the written models, and [its terms](https://ai.google.dev/gemini-api/terms) do not allow parts of results to be collected or mixed with other content.
 
@@ -72,9 +72,11 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
 ## Screens made from a question
-`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live` and signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must.
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live`, three lookups (`/v1/cheaper`, `/v1/finds` and `/v1/shops`) and signing in. Those lookups have a daily count of their own, as large as the other apps', inside the same totals for everyone. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must.
 
 With `version: 2` in the request, a step can also propose everyday banking: a payment, a move between accounts, a request for money, a new amount for a regular payment, a card setting or a new card. The app finds the person in its made-up bank, refuses a name or amount that wasn't asked for, and does nothing without a tap. It can also ask the phone to find real places: the plan holds only the kind of place and the town the person named, and Apple Maps does the search on the phone. Neither the Worker nor a model is told where the phone is. Its instructions are `src/screens.2.md`. Without `version`, everything is as it was, for the first build of the app.
+
+When `names` lists the agents Switcher, Claims, Shopper and Guard, a step can also be `work`: that agent does its own job, through one of the three lookups. `src/screens.market.md` is added to the instructions for that. An app that doesn't list them never gets one.
 
 - **What is sent:** the question, the date and which names exist in the made-up bank. `names` is refused if it holds an amount. Everything goes in as one piece of JSON, marked as information.
 - **What comes back** is rebuilt from the approved parts in `src/plan.js`. A plan with an unknown widget, agent or formula, or with a link in its words, is refused, and the spare model is asked.
