@@ -774,8 +774,8 @@ const said = (o, cost = 0.001) => Response.json({ choices: [{ message: { content
 
 test('finds: the team asks only companies that keep nothing, a second model checks, and refused entries get one more try', async () => {
   const sent = [];
-  const answers = [new Response('secret account detail', { status: 503 }), said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' }), find({ title: 'Third' })] }), said({ checks: [{ id: 0, supported: true }, { id: 1, problem: 'wrong people', supported: false }] }),
-    said({ finds: [find({ title: 'Second' }), find({ title: 'Third' })] }), said({ checks: [{ id: 0, supported: false }, { id: 1, supported: true }] })];
+  const answers = [new Response('secret account detail', { status: 503 }), said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' }), find({ title: 'Third', needs: ['pays_energy'] })] }), said({ checks: [{ id: 0, supported: true }, { id: 1, problem: 'wrong people', supported: false }] }),
+    said({ finds: [find({ title: 'Second' }), find({ title: 'Third', needs: ['pays_energy'] }), find({ title: 'The first one, reworded' })] }), said({ checks: [{ id: 0, supported: false }, { id: 1, supported: true }, { id: 2, supported: true }] })];
   let spent = 0;
   const r = await scoutPage(PAGE, TEAM, { spend: (c) => { spent += c; }, fetch: async (url, init) => { sent.push({ url, ...JSON.parse(init.body) }); return answers.shift(); } });
   assert.deepEqual(sent.map((s) => s.model), ['a/scout', 'a/spare', 'b/checker', 'a/scout', 'b/checker']);
