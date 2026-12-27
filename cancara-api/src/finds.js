@@ -146,15 +146,6 @@ async function post(url, headers, body, fetch) {
   return r.json();
 }
 
-/** One model on its own, which is what the team has to beat. */
-export async function askGemini(ask, model, env, fetch) {
-  const r = await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': env.GEMINI_API_KEY }, {
-    systemInstruction: { parts: [{ text: ask.system }] }, contents: [{ role: 'user', parts: [{ text: ask.user }] }], store: false,
-    generationConfig: { maxOutputTokens: 6_000, responseMimeType: 'application/json', responseJsonSchema: ask.shape, thinkingConfig: { thinkingLevel: 'LOW' } },
-  }, fetch);
-  return { answer: readJson(r.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text).join('')), cost: 0 };
-}
-
 /**
  * https://openrouter.ai/docs/guides/routing/provider-selection
  * Only companies that neither train on what is sent nor keep it, and never above the price set here (dollars for a million tokens).
@@ -173,13 +164,12 @@ export async function askOpenRouter(ask, model, env, fetch) {
 }
 
 const list = (s) => String(s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-export const teamOn = (env) => env.NIGHT_TEAM === 'on' && Boolean(env.OPENROUTER_API_KEY);
 
 /** The first model on the list that answers. */
-async function first(models, ask, call, env, fetch, spend) {
+async function first(models, ask, env, fetch, spend) {
   let failure = new Error('no model');
   for (const model of models) {
-    try { const { answer, cost } = await call(ask, model, env, fetch); spend(cost); return answer; } catch (e) { spend(e.cost ?? 0); failure = e; }
+    try { const { answer, cost } = await askOpenRouter(ask, model, env, fetch); spend(cost); return answer; } catch (e) { spend(e.cost ?? 0); failure = e; }
   }
   throw failure;
 }
@@ -207,11 +197,12 @@ export function nameFinds(slug, finds, known = []) {
 
 /** Finds what one page offers. `spend` is told what each answer cost, in dollars, and may throw to stop. */
 export async function scoutPage(page, env, { fetch = globalThis.fetch, spend = () => {} } = {}) {
-  const team = teamOn(env);
-  const scout = (ask) => first(list(team ? env.SCOUT_MODELS : env.NIGHT_MODELS), ask, team ? askOpenRouter : askGemini, env, fetch, spend);
+  // Only ever OpenRouter: the Gemini key is kept for voice and pictures. With no answer this throws, and the page's last finds stay.
+  if (!env.OPENROUTER_API_KEY) throw new Error('no OpenRouter key');
+  const scout = (ask) => first(list(env.SCOUT_MODELS), ask, env, fetch, spend);
   const check = async (kept) => {
-    if (!team || !kept.length) return { kept, dropped: [] };
-    const { checks } = await first(list(env.CHECK_MODELS), checkAsk(page, kept), askOpenRouter, env, fetch, spend);
+    if (!kept.length) return { kept, dropped: [] };
+    const { checks } = await first(list(env.CHECK_MODELS), checkAsk(page, kept), env, fetch, spend);
     // Refused unless there is exactly one clear yes.
     const said = kept.map((_, i) => (Array.isArray(checks) ? checks.filter((c) => c?.id === i) : []));
     const ok = (i) => said[i].length === 1 && said[i][0].supported === true;

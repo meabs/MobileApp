@@ -769,7 +769,7 @@ test('finds: an id stays the same when a page is read again and worded different
   assert.equal(new Set(nameFinds('p', [a, a, a], two.known).finds.map((f) => f.id)).size, 3);
 });
 
-const TEAM = { NIGHT_TEAM: 'on', OPENROUTER_API_KEY: 'k', SCOUT_MODELS: 'a/scout,a/spare', CHECK_MODELS: 'b/checker', TEAM_MAX_IN: '0.35', TEAM_MAX_OUT: '2.5' };
+const TEAM = { OPENROUTER_API_KEY: 'k', SCOUT_MODELS: 'a/scout,a/spare', CHECK_MODELS: 'b/checker', TEAM_MAX_IN: '0.35', TEAM_MAX_OUT: '2.5' };
 const said = (o, cost = 0.001) => Response.json({ choices: [{ message: { content: JSON.stringify(o) } }], usage: { cost } });
 
 test('finds: the team asks only companies that keep nothing, a second model checks, and refused entries get one more try', async () => {
@@ -800,14 +800,14 @@ const night = (change = {}) => ({ url, body }) => {
   if (url.includes('/api/content/')) return change.page?.(url) ?? Response.json({ ...GRANT, details: { parts: [{ ...GRANT.details.parts[0], slug: PAGES[url.split('/').at(-1)][0] ?? 'overview' }] } });
   if (body.model === 'b/checker') return said({ checks: [{ id: 0, supported: true }] });
   if (url.includes('openrouter')) return said({ finds: [find()] }, change.cost);
-  return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ finds: [find()] }) }] } }] });
+  throw new Error(`asked ${url}`);
 };
 const settled = async (v) => { for (let i = 0; i < 100; i += 1) { const r = await (await v.send('/v1/finds', { body: {} })).json(); if (r.state === 'ready') return r; await new Promise((ok) => setTimeout(ok, 50)); } throw new Error('never finished'); };
 const COUNT = Object.keys(PAGES).length;
 const asked = (v) => v.calls.filter((c) => c.method === 'POST').length;
 
 test('finds: one run serves everyone, once a day, and nothing about a person leaves', async () => {
-  const v = await up({ outside: night(), env: { PER_MINUTE: '200', FINDS_PER_DAY: '120', ALL_FINDS_PER_DAY: '300' } });
+  const v = await up({ outside: night(), env: { ...TEAM, NIGHT_BUDGET: '1', PER_MINUTE: '200', FINDS_PER_DAY: '120', ALL_FINDS_PER_DAY: '300' } });
   await v.nightfall();
   await v.nightfall(); // the same day, so nothing more
   await v.send('/v1/finds', { body: { name: 'Secret Person', postcode: 'SW1A 1AA' } });
@@ -816,7 +816,7 @@ test('finds: one run serves everyone, once a day, and nothing about a person lea
   assert.equal(new Set(r.finds.map((f) => f.id)).size, COUNT);
   assert.deepEqual(Object.keys(r.finds[0]).sort(), ['id', 'nations', 'needs', 'quote', 'read', 'source', 'summary', 'title']);
   assert.ok(Date.now() - Date.parse(r.finds[0].read) < 60_000);
-  assert.equal(asked(v), COUNT); // Gemini alone, as the team is off
+  assert.equal(asked(v), 2 * COUNT);
   const n = v.calls.length;
   assert.equal((await v.send('/v1/finds', { body: {}, headers: { ...HEADERS, authorization: `Bearer ${OTHER_PASS}` } })).status, 200);
   assert.equal(v.calls.length, n);
@@ -834,4 +834,14 @@ test('finds: the night’s budget stops the spending, and a broken page doesn’
   assert.deepEqual(r.pages, { read: 3, missed: COUNT - 3, of: COUNT });
   assert.ok(r.cost.dollars < 0.07);
   assert.equal(asked(v), r.cost.answers);
+});
+
+test('finds: the Gemini key is never used, whether the OpenRouter key is missing or its models fail', async () => {
+  for (const change of [{ OPENROUTER_API_KEY: '' }, {}]) {
+    const v = await up({ outside: ({ url }) => (url.includes('/api/content/') ? night()({ url }) : new Response('no', { status: 503 })), env: { ...TEAM, ...change, PER_MINUTE: '200', FINDS_PER_DAY: '120', ALL_FINDS_PER_DAY: '300' } });
+    const r = await settled(v);
+    assert.equal(r.pages.missed, COUNT);
+    assert.equal(asked(v) > 0, !('OPENROUTER_API_KEY' in change));
+    assert.ok(!v.calls.some((c) => c.url.includes('googleapis')));
+  }
 });
