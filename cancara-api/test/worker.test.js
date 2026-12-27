@@ -774,18 +774,22 @@ const said = (o, cost = 0.001) => Response.json({ choices: [{ message: { content
 
 test('finds: the team asks only companies that keep nothing, a second model checks, and refused entries get one more try', async () => {
   const sent = [];
-  const answers = [new Response('secret account detail', { status: 503 }), said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' })] }), said({ finds: [find({ title: 'Second' })] }), said({ checks: [{ id: 0, supported: true }, { id: 1, supported: false }] })];
+  const answers = [new Response('secret account detail', { status: 503 }), said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' }), find({ title: 'Third' })] }), said({ checks: [{ id: 0, supported: true }, { id: 1, problem: 'wrong people', supported: false }] }),
+    said({ finds: [find({ title: 'Second' }), find({ title: 'Third' })] }), said({ checks: [{ id: 0, supported: false }, { id: 1, supported: true }] })];
   let spent = 0;
   const r = await scoutPage(PAGE, TEAM, { spend: (c) => { spent += c; }, fetch: async (url, init) => { sent.push({ url, ...JSON.parse(init.body) }); return answers.shift(); } });
-  assert.deepEqual(sent.map((s) => s.model), ['a/scout', 'a/spare', 'a/scout', 'b/checker']);
+  assert.deepEqual(sent.map((s) => s.model), ['a/scout', 'a/spare', 'b/checker', 'a/scout', 'b/checker']);
   for (const s of sent) {
     assert.equal(s.url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.deepEqual(s.provider, { data_collection: 'deny', zdr: true, require_parameters: true, max_price: { prompt: 0.35, completion: 2.5 } });
   }
-  assert.match(sent[2].messages[1].content, /refused[\s\S]*Second: the title or summary has a figure/);
-  assert.deepEqual(r.finds.map((f) => f.title), ['Warm Home Discount']);
+  assert.match(sent[3].messages[1].content, /refused[\s\S]*Second: the title or summary has a figure[\s\S]*Third: a checker says: wrong people/);
+  assert.deepEqual(r.finds.map((f) => f.title), ['Warm Home Discount', 'Third']);
   assert.deepEqual(r.dropped, [{ why: 'checker', title: 'Second', problem: '' }]);
-  assert.ok(Math.abs(spent - 0.003) < 1e-9);
+  assert.ok(Math.abs(spent - 0.004) < 1e-9);
+  // A second try that fails keeps what the first one found.
+  const half = [said({ finds: [find(), find({ title: 'Second', summary: 'It may be £900.' })] }), said({ checks: [{ id: 0, supported: true }] })];
+  assert.equal((await scoutPage(PAGE, TEAM, { fetch: async () => half.shift() ?? new Response('', { status: 503 }) })).finds.length, 1);
   // With no cost in the answer, the most it could have been is counted.
   await scoutPage(PAGE, TEAM, { spend: (c) => { spent = c; }, fetch: async () => Response.json({ choices: [{ message: { content: '{"finds":[]}' } }] }) });
   assert.ok(spent > 0.003);

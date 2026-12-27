@@ -50,7 +50,7 @@
     // The most to pay, in dollars: for a million tokens in and out, and for one night.
     "TEAM_MAX_IN": "0.15",
     "TEAM_MAX_OUT": "0.75",
-    "NIGHT_BUDGET": "0.025",
+    "NIGHT_BUDGET": "0.024",
     "NIGHT_RUNS": "1",
     // Between pages when Gemini works alone, so that its free allowance isn't used up at once.
     "NIGHT_GAP_MS": "6000",
