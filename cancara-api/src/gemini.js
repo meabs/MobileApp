@@ -2,6 +2,7 @@ import AGENT_VOICE from '../private/chat.agent.md';
 import AGENT_OUT from '../private/chat.agent.out.md';
 import IPHONE_CHAT from '../private/chat.iphone.md';
 import CHAT from '../private/chat.md';
+import HAGGLE from './live.haggle.md';
 import { JOBS } from './jobs.js';
 import { Problem } from './problem.js';
 import { AGENT_OUT_TOOLS, AGENT_TOOLS, lookupsFor, toolsFor } from './tools.js';
@@ -151,14 +152,16 @@ export async function write(request, env) {
   }
 }
 
-export function liveSetup({ handle, out }, env, app) {
+export function liveSetup({ handle, out, can }, env, app) {
   if (handle !== undefined && (typeof handle !== 'string' || !handle || handle.length > 4096)) throw bad('"handle" is not valid.');
   if (app === 'agent' && out !== undefined && typeof out !== 'boolean') throw bad('"out" must be true or false.');
+  if (app === 'agent' && can !== undefined && can !== 'haggle') throw bad('"can" is not valid.');
   const { says, tools: uses } = voice(env, app, out);
+  const more = app === 'agent' && can ? HAGGLE : ''; // only for a build that can do these
   return {
     model: `models/${env.LIVE_MODEL}`,
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.VOICE } } } },
-    systemInstruction: system(says + spoken(app)),
+    systemInstruction: system(says + more + spoken(app)),
     tools: uses,
     inputAudioTranscription: {},
     outputAudioTranscription: {},
