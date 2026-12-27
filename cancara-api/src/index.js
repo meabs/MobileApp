@@ -46,7 +46,7 @@ async function answer(request, env) {
   const url = new URL(request.url);
   const { pathname } = url;
   if (request.method === 'GET' && pathname === '/v1/banks/back') return bankBack(url, env); // opened by a browser, so no client ID or pass
-  checkClient(request, env);
+  const app = checkClient(request, env);
   if (request.method === 'POST' && pathname === '/v1/pair') {
     return Response.json(await pair(await readBody(request), request, env, env.LIMITER.get(env.LIMITER.idFromName('signing-in'))));
   }
@@ -63,9 +63,9 @@ async function answer(request, env) {
   const body = await readBody(request, area === 'chat');
   const run = await {
     banks: async () => { const go = await banks(name, body, env, who); return async () => Response.json(await go()); },
-    chat: () => { const r = chatRequest(body, env); return () => write(r, env); },
+    chat: () => { const r = chatRequest(body, env, app); return () => write(r, env); },
     jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },
-    live: () => { const s = liveSetup(body, env); return () => livePass(s, env); },
+    live: () => { const s = liveSetup(body, env, app); return () => livePass(s, env); },
     lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();

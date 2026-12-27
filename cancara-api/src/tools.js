@@ -75,4 +75,28 @@ const FCA = [
 ];
 
 export const lookupsFor = (env) => (env.FCA_LOOKUPS === 'on' ? [...GUIDANCE, ...FCA] : GUIDANCE);
-export const toolsFor = (env) => [...appTools, ...lookupsFor(env)];
+
+// The iPhone app has no 3D horse and fewer screens than the first app, so what a tool shows is described differently.
+// null: that app can't do it, so Gemini is never offered it.
+const IPHONE = {
+  horse_power: null, open_screen: null, negotiate: null, show_futures: null,
+  look: 'Reads what is on their screen now: its text, and every button and field in the demo bank.',
+  show_spending: 'Opens the page with last month’s spending by kind, and returns its facts.',
+  show_portfolio: 'Opens the page with the portfolio by kind of investment, and returns its facts.',
+  show_panel: 'Opens the page for one subject and returns its facts. Use it whenever they ask to see something. briefing: what changed, what you handled and what needs a decision. bills, goal, savings, card, investments. watches: what they asked you to look out for. control: how much freedom you have in each area.',
+  what_if: "Gives what a monthly amount would do, from the app's own figures. Draws nothing and changes nothing. Never work the figures out yourself. goal: extra each month towards a goal. savings: extra each month to Rainy day. card: paid off the card each month.",
+  set_watch: 'Saves, pauses, resumes or removes something to look out for. The app checks when they open or use it, and shows it there. It sends no notifications and never moves money.',
+  read_paper: 'Only while you can see another app’s screen with them: records the bill or payment details on it, so the app can compare them with their bank. Use company "screen", kind "other" and says "screen". It can’t take a photo.',
+  compare_price: "Finds the same item at other UK shops, with the day each price was seen, and works out what it costs them after rewards. Only when they ask to compare, or ask whether it is a good price. Put only the product's name in item, never anything about the person. Leave out delivery, price or shop when you don't know them: never put 0 or a made-up name.",
+};
+const iphoneTools = appTools.filter((t) => IPHONE[t.name] !== null).map((t) => ({ ...t, description: IPHONE[t.name] ?? t.description }));
+
+// Only the iPhone app has these. Their instructions are in gemini.js.
+const IPHONE_ONLY = [
+  {name: 'coach', description: "The money check-in. check_in: how the month is going, each goal, the step they are on and how it went, and up to three steps they could take, each with an id. set_step: saves the step they agreed to; it moves no money. finish_step or drop_step: ends the current one. The app works out every figure.",
+    parametersJsonSchema: {"type":"object","properties":{"action":{"type":"string","enum":["check_in","set_step","finish_step","drop_step"]},"step":{"type":"string","description":"set_step only: an id that check_in returned"},"amount":{"type":"number","description":"set_step only: pounds, if they want a different figure"}},"required":["action"]}},
+  {name: 'remember', description: "What they asked you to remember, kept on their phone, where they can see and delete it. save only when they ask, or say yes when you offer. Never save passcodes, card numbers, health details or anything read from another app's screen.",
+    parametersJsonSchema: {"type":"object","properties":{"action":{"type":"string","enum":["save","forget","list"]},"text":{"type":"string","description":"save and forget only: one short sentence, up to 200 characters"}},"required":["action"]}},
+];
+
+export const toolsFor = (env, app) => [...(app === 'iphone' ? [...iphoneTools, ...IPHONE_ONLY] : appTools), ...lookupsFor(env)];

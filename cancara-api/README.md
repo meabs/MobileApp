@@ -61,6 +61,8 @@ npm run tester -- add me --local                                     # prints a 
 cp .dev.vars.example .dev.vars                                       # then add the key, a PASS_KEY and that line
 npm run dev
 ```
+Each app has its own instructions and tools, picked by its client ID: `cancara-poc-1` for the first app and `cancara-ios-1` for the iPhone app, whose prompt is `private/chat.iphone.md`. `IPHONE` in `src/tools.js` lists the tools it does without and the ones it describes differently. `IPHONE_ONLY` holds the tools only it has: the coach and what it was asked to remember. Passes work in both.
+
 Without the app's files the build uses `prompts/chat.sample.md`, which is enough for the tests. `private/` and `.dev.vars` are ignored by git and must stay out of this public repository.
 
 ## Put it online
