@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
+import { CAP, cheaper, electricityVat } from '../src/bills.js';
 import { isSame } from '../src/shops.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
@@ -632,4 +633,105 @@ test('nothing shipped mentions Lloyds or holds a key', () => {
   for (const dir of ['src/', 'client/', 'prompts/']) for (const f of readdirSync(new URL(dir, root))) {
     assert.doesNotMatch(readFileSync(new URL(dir + f, root), 'utf8'), /lloyds|AIza|AQ\.A/i, dir + f);
   }
+});
+
+/** Two suppliers' open price lists, in the shape they really send. */
+const product = (codeName, term, from, more) => ({ code: codeName, direction: 'IMPORT', full_name: codeName, display_name: codeName, is_variable: false, is_restricted: false, is_business: false, is_prepay: false, term, available_from: from, available_to: null, description: 'Fixed. This tariff has a £50 early exit fee per fuel.', ...more });
+/** Prices by address ending. E.ON Next gives two for each: one for Direct Debit and a dearer one. */
+const both = (n) => [{ payment_method: 'NON_DIRECT_DEBIT', value_exc_vat: n + 5, valid_from: '2026-12-01T00:00:00Z', valid_to: null }, { payment_method: 'DIRECT_DEBIT', value_exc_vat: n, valid_from: '2026-12-01T00:00:00Z', valid_to: null }];
+const single = (n) => [{ payment_method: null, value_exc_vat: n + 9, valid_from: '2026-11-01T00:00:00Z', valid_to: '2026-12-01T00:00:00Z' }, { payment_method: null, value_exc_vat: n, valid_from: '2026-12-01T00:00:00Z', valid_to: null }];
+const priced = (as, unit, daily, gas, gasDaily) => ({ 'E/standard-unit-rates': as(unit), 'E/standing-charges': as(daily), 'G/standard-unit-rates': as(gas), 'G/standing-charges': as(gasDaily) });
+const LISTS = {
+  octopus: [product('OE-FIX-12M-26-12-16', 12, '2026-12-16T00:00:00Z'), product('OE-FIX-12M-26-11-01', 12, '2026-11-01T00:00:00Z'), product('OE-FIX-18M-26-12-16', 18, '2026-12-16T00:00:00Z', { available_to: '2026-12-20T00:00:00Z' }),
+    product('GO-FIX-12M-26-12-12', 12, '2026-12-12T00:00:00Z'), product('OE-FIX-24M-26-12-16', 24, '2026-12-16T00:00:00Z', { is_restricted: true })],
+  eon: [product('NEXT_FIXED_12M_V174', 12, '2026-12-10T00:00:00Z', { description: 'An exit fee of £50 per fuel will be charged.' }), product('NEXT_DRIVE_FIXED_V38', 12, '2026-12-10T00:00:00Z')],
+};
+const PRICES = { 'OE-FIX-12M-26-12-16': priced(single, 29, 40, 9, 28), NEXT_FIXED_12M_V174: priced(both, 28, 43, 9.2, 28) };
+const suppliers = (change = {}) => ({ url }) => {
+  const { hostname, pathname } = new URL(url);
+  const id = hostname.includes('eonnext') ? 'eon' : 'octopus';
+  if (pathname.includes('grid-supply-points')) return Response.json({ results: change.regions ?? [{ group_id: '_C' }] });
+  if (change[id]) return change[id]();
+  const [, name, fuel, region, what] = /products\/([^/]+)\/\w+-tariffs\/([EG])-1R-.+-([A-P])\/([\w-]+)\/$/.exec(pathname) ?? [];
+  assert.ok(!name || region === 'C');
+  return name ? Response.json({ results: (change.prices ?? PRICES)[name]?.[`${fuel}/${what}`] ?? [] }) : Response.json({ next: null, results: LISTS[id] });
+};
+const NOW = Date.parse('2026-12-27T12:00:00Z');
+const bill = { kind: 'energy', area: 'SW1A', tariff: 'fixed', vat_included: true, electricity: { kwh_year: 2500, unit: 35, daily: 45 }, gas: { kwh_year: 9500, unit: 11.55, daily: 31.5 } };
+const ENERGY = { ENERGY_SUPPLIERS: 'octopus,eon' };
+/** Runs the comparison here, so that the day can be fixed. */
+async function compare(body, outside = suppliers(), now = NOW) {
+  const real = globalThis.fetch; const calls = [];
+  globalThis.fetch = async (url) => { calls.push(String(url)); return outside({ url: String(url) }); };
+  try { return { ...(await cheaper(body, ENERGY, now)()), calls }; } finally { globalThis.fetch = real; }
+}
+
+test('bills: the yearly sums, VAT and savings are right, and only plain open deals count', async () => {
+  const { calls, ...r } = await compare({ ...bill, exit_fee: 25 });
+  const back = 0.05 * (1 - (Date.parse('2027-07-01') - NOW) / (365 * 86_400_000)); // electricity's VAT returns in July
+  assert.ok(Math.abs(electricityVat(NOW) - back) < 1e-9);
+  const cost = (u, d, gu, gd) => Math.round((2500 * u + 365 * d) * (1 + back) + (9500 * gu + 365 * gd) * 1.05) / 100;
+  assert.equal(r.now.year, cost(35, 45, 11, 30)); // the bill's gas rates had VAT in them
+  assert.equal(r.now.basis, 'bill');
+  assert.equal(r.area, 'London');
+  assert.deepEqual(r.suppliers, ['Octopus Energy', 'E.ON Next']);
+  assert.deepEqual(r.deals.map((d) => [d.supplier, d.months, d.year, d.exit_fee]), [['E.ON Next', 12, cost(28, 43, 9.2, 28), 100], ['Octopus Energy', 12, cost(29, 40, 9, 28), 100]]
+    .sort((a, b) => a[2] - b[2]));
+  for (const d of r.deals) assert.ok(Math.abs(d.saving - (r.now.year - d.year - 25)) < 0.011);
+  assert.deepEqual(r.deals.find((d) => d.supplier === 'Octopus Energy').gas, { unit: 9.45, daily: 29.4 });
+  assert.equal(calls.filter((c) => /products\/[^?]/.test(c)).length, 8); // old, closed, restricted and electric car deals are not priced
+  assert.doesNotMatch(calls.join(), /2500|9500/);
+  // One fuel only
+  const one = await compare({ ...bill, gas: undefined });
+  assert.equal(one.deals[0].gas, null);
+  assert.equal(one.deals[0].exit_fee, 50);
+});
+
+test('bills: a variable tariff is compared with the cap, not with an old bill', async () => {
+  const old = { ...bill, tariff: 'variable', electricity: { kwh_year: 2500, unit: 26.6, daily: 42.9 }, gas: { kwh_year: 9500, unit: 8, daily: 30 } };
+  const r = await compare(old);
+  assert.equal(r.now.basis, 'cap');
+  assert.equal(r.now.year, r.cap.year);
+  assert.ok(r.deals.length);
+  assert.deepEqual((await compare({ ...old, tariff: 'fixed' })).deals, []); // their fixed deal is already cheaper
+  await assert.rejects(compare(old, suppliers(), Date.parse('2027-04-02')), { status: 502 }); // the cap here has run out
+  assert.equal((await compare(bill, suppliers(), Date.parse('2027-04-02'))).cap, null);
+  assert.equal(Object.keys(CAP.rates).length, 14);
+  // Ofgem's own typical figure for this quarter is £2,166, before electricity's VAT returns.
+  const mean = (i) => Object.values(CAP.rates).reduce((n, x) => n + x[i], 0) / 14;
+  assert.ok(Math.abs((2500 * mean(1) + 365 * mean(2) + 9500 * mean(3) + 365 * mean(4)) / 100 - 2166) < 15);
+});
+
+test('bills: missing or odd prices never become a deal, and failures are said', async () => {
+  const fail = () => new Response('secret detail', { status: 500 });
+  assert.deepEqual((await compare(bill, suppliers({ eon: fail }))).suppliers, ['Octopus Energy']);
+  await assert.rejects(compare(bill, suppliers({ eon: fail, octopus: fail })), { code: 'unavailable' });
+  for (const odd of [{}, priced(single, 0, 0, 0, 0), priced(both, null, 40, 9, 28), priced((n) => [...single(n), ...single(n)], 1, 40, 9, 28)]) {
+    const r = await compare(bill, suppliers({ prices: { ...PRICES, 'OE-FIX-12M-26-12-16': odd } }));
+    assert.deepEqual(r.suppliers, ['E.ON Next']);
+  }
+  LISTS.octopus[0].description = 'Ask us about fees.'; // an unknown fee
+  assert.deepEqual((await compare(bill)).suppliers, ['E.ON Next']);
+  LISTS.octopus[0].description = 'It has a £50 early exit fee per fuel.';
+  await assert.rejects(compare(bill, suppliers({ regions: [] })), { code: 'area_unknown' });
+  await assert.rejects(compare(bill, suppliers({ regions: [{ group_id: '_C' }, { group_id: '_J' }] })), { code: 'area_unclear', message: /London or South Eastern England/ });
+  assert.equal((await compare({ ...bill, area: 'London' }, suppliers({ regions: [] }))).area, 'London');
+});
+
+test('bills: the route checks its input, has its own limit, and has no prices for broadband or mobile', async () => {
+  const v = await up({ env: { BILLS_PER_DAY: '3' }, outside: suppliers() });
+  const ask = (body) => v.send('/v1/cheaper', { body });
+  for (const wrong of [{}, { kind: 'insurance' }, { ...bill, area: 'SW1A 1AA' }, { ...bill, area: 'me@example.com' }, { ...bill, tariff: undefined }, { ...bill, vat_included: undefined },
+    { ...bill, electricity: { kwh_year: '2500', unit: 35, daily: 45 } }, { ...bill, electricity: undefined, gas: undefined }, { ...bill, exit_fee: -5 }]) assert.equal((await ask(wrong)).status, 400);
+  assert.equal(v.calls.length, 0);
+  for (const kind of ['broadband', 'mobile']) {
+    const r = await (await ask({ kind })).json();
+    assert.equal(r.deals, null);
+    assert.ok(r.links.every((l) => l.url.startsWith('https://www.ofcom.org.uk/')));
+  }
+  assert.equal(v.calls.length, 0);
+  const r = await ask({ ...bill, name: 'Secret Person' });
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(JSON.stringify(v.calls), /Secret|garry/i);
+  assert.equal(await code(await ask(bill)), 'daily_limit');
 });

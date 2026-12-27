@@ -1,5 +1,6 @@
 import { checkClient, pair, whoIs } from './access.js';
 import { bankBack, banks } from './banks.js';
+import { cheaper } from './bills.js';
 import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
@@ -33,8 +34,8 @@ async function readBody(request, isChat) {
   return body;
 }
 
-// Spoken conversations and price searches cost more than written answers, so each is counted apart.
-const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_' };
+// Spoken conversations, price searches and bill checks cost more than written answers, so each is counted apart.
+const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_', cheaper: 'BILLS_' };
 const limitsOf = (env, kind) => ({
   perMinute: Number(env.PER_MINUTE),
   perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
@@ -55,7 +56,7 @@ async function answer(request, env) {
     const [left, liveLeft] = await Promise.all(['written', 'live'].map((kind) => limiter(env, kind).left(who, limitsOf(env, kind))));
     return Response.json({ tester: who, left, liveLeft });
   }
-  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
   if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
@@ -67,9 +68,10 @@ async function answer(request, env) {
     jobs: () => { const r = jobRequest(name, body); return () => write(r, env); },
     live: () => { const s = liveSetup(body, env, app); return () => livePass(s, env); },
     lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
+    cheaper: () => { const find = cheaper(body, env); return async () => Response.json(await find()); },
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
-  const kind = area === 'live' || area === 'shops' ? area : 'written';
+  const kind = Object.hasOwn(PREFIX, area) ? area : 'written';
   const allowed = await limiter(env, kind).take(who, limitsOf(env, kind));
   if (!allowed.ok) {
     const message = allowed.code === 'slow_down' ? 'That’s a lot at once. Try again in a minute.' : 'Today’s allowance is used up. It starts again at midnight UTC.';

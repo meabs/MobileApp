@@ -34,6 +34,10 @@
     // Price searches are paid for by the search, so they have their own, smaller limits.
     "SHOPS_PER_DAY": "30",
     "ALL_SHOPS_PER_DAY": "100",
+    // Whose energy prices to check: octopus, eon. Take one out here to stop using it.
+    "ENERGY_SUPPLIERS": "octopus,eon",
+    "BILLS_PER_DAY": "20",
+    "ALL_BILLS_PER_DAY": "60",
     "LIVE_PER_DAY": "30",
     "ALL_LIVE_PER_DAY": "100"
   }
