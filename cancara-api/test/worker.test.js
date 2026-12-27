@@ -1161,6 +1161,8 @@ test('haggling: each call holds one side’s limit only, a bad turn gets one mor
   assert.match(v.calls.at(-1).body.messages[0].content, /You are made up/);
   assert.equal((await ask()).status, 200);
   assert.equal(await code(await ask()), 'daily_limit');
+  const me = async (q) => (await (await v.send(`/v1/me${q}`, { headers: AGENT })).json()).talks;
+  assert.deepEqual([await me(''), await me('?talks')], [undefined, { spentToday: 0.0004 + 0.0001, stopsAt: 0.1 }]);
   const stopped = await up({ outside: () => said(says()), env: { ...talksEnv, TALKS_DOLLARS_PER_DAY: '0' } });
   assert.equal(await code(await stopped.send('/v1/haggle', { body: TURN, headers: AGENT })), 'daily_limit');
   assert.equal(stopped.calls.length, 0);

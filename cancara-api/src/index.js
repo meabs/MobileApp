@@ -67,7 +67,9 @@ async function answer(request, env) {
     if (app !== 'agent') return Response.json({ tester: who, left, liveLeft });
     const purse = limiter(env, 'screens');
     const [screensLeft, spentToday] = await Promise.all([purse.left(who, limitsOf(env, 'screens')), purse.spent()]);
-    return Response.json({ tester: who, left, liveLeft, screens: { left: screensLeft, spentToday, stopsAt: Number(env.SCREENS_DOLLARS_PER_DAY) } });
+    return Response.json({ tester: who, left, liveLeft, screens: { left: screensLeft, spentToday, stopsAt: Number(env.SCREENS_DOLLARS_PER_DAY) },
+      // Only when asked for, so that a build already in use gets the answer it knows.
+      ...(url.searchParams.has('talks') && { talks: { spentToday: await limiter(env, 'talks').spent(), stopsAt: Number(env.TALKS_DOLLARS_PER_DAY) } }) });
   }
   const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds|screens|paper|haggle)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
