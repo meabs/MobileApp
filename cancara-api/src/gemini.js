@@ -1,8 +1,9 @@
+import AGENT_VOICE from '../private/chat.agent.md';
 import IPHONE_CHAT from '../private/chat.iphone.md';
 import CHAT from '../private/chat.md';
 import { JOBS } from './jobs.js';
 import { Problem } from './problem.js';
-import { lookupsFor, toolsFor } from './tools.js';
+import { AGENT_TOOLS, lookupsFor, toolsFor } from './tools.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
@@ -19,11 +20,11 @@ const WRITTEN = '\n\n# Writing\nThis is a written chat. Write amounts and dates 
 const spoken = (app) => `
 
 # Speaking aloud
-This is a live spoken conversation. Keep each reply to one to three short sentences unless asked for more. Say amounts the way a person would, and never read out ids, labels, links or lists of steps. When a source matters, name it${app === 'iphone' ? '' : ' and say the link is on screen'}. If you are interrupted, stop and listen. If you did not hear an amount, a name or a date clearly, ask again before you act.`;
+This is a live spoken conversation. Keep each reply to one to three short sentences unless asked for more. Say amounts the way a person would, and never read out ids, labels, links or lists of steps. When a source matters, name it${app === 'first' ? ' and say the link is on screen' : ''}. If you are interrupted, stop and listen. If you did not hear an amount, a name or a date clearly, ask again before you act.`;
 
 const bad = (message) => new Problem(400, 'bad_request', message);
 const system = (text) => ({ parts: [{ text }] });
-const tools = (env, app) => [{ functionDeclarations: toolsFor(env, app) }];
+const tools = (env, app) => [{ functionDeclarations: app === 'agent' ? AGENT_TOOLS : toolsFor(env, app) }];
 const IPHONE_ONLY = `
 
 # Coaching
@@ -150,7 +151,7 @@ export function liveSetup({ handle }, env, app) {
   return {
     model: `models/${env.LIVE_MODEL}`,
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.VOICE } } } },
-    systemInstruction: system(persona(env, app) + spoken(app)),
+    systemInstruction: system((app === 'agent' ? AGENT_VOICE.trim() : persona(env, app)) + spoken(app)),
     tools: tools(env, app),
     inputAudioTranscription: {},
     outputAudioTranscription: {},

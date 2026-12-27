@@ -1,6 +1,17 @@
 import { TOPICS } from '../../fca-mcp/src/guidance.js';
 import { SOURCEBOOKS } from '../../fca-mcp/src/handbook.js';
 
+/**
+ * All that a spoken conversation can do in the agent-first app. There is no tool to say yes, change an agent's limit or sack one:
+ * those need a tap, so that a mishearing can't approve anything.
+ */
+export const AGENT_TOOLS = [
+  { name: 'give_task', description: 'Hands a task or a question about the person’s money to the team, and returns the answer, what each agent did, and what is waiting for the person to tap. It approves nothing.',
+    parametersJsonSchema: { type: 'object', properties: { task: { type: 'string', description: 'What they asked for, in their words, tidied up. Under 400 characters.' } }, required: ['task'] } },
+  { name: 'team_now', description: 'Returns each agent’s name, its limit, what it is doing and what is waiting for the person to tap. Changes nothing.',
+    parametersJsonSchema: { type: 'object', properties: {}, required: [] } },
+];
+
 // What Gemini may ask the app to do in a chat. Every one of these runs in the app; the four lookups call back here.
 // The app no longer sends definitions, so a change to one of its tools has to be made here too.
 const appTools = [

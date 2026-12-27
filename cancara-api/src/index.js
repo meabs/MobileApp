@@ -43,6 +43,8 @@ const limitsOf = (env, kind) => ({
   perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
   allPerDay: Number(env[`ALL_${PREFIX[kind]}PER_DAY`]),
 });
+// The agent-first app makes screens and talks, with its own instructions and tools. Nothing else here is for it, and screens are only for it.
+const mayUse = (app, area) => (app === 'agent' ? area === 'screens' || area === 'live' : area !== 'screens');
 const nightly = (env) => env.NIGHTLY.get(env.NIGHTLY.idFromName('everyone'));
 const limiter = (env, kind) => env.LIMITER.get(env.LIMITER.idFromName(kind));
 
@@ -64,9 +66,8 @@ async function answer(request, env) {
   }
   const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds|screens)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
-  if (request.method !== 'POST' || !area || named !== Boolean(name) || (app === 'agent') !== (area === 'screens')) throw new Problem(404, 'not_found', 'There is nothing here.');
+  if (request.method !== 'POST' || !area || named !== Boolean(name) || !mayUse(app, area)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
-  // The agent-first app has only its own route, as the others' instructions and tools are not for it.
   // Everything is checked before the allowance is used, so a malformed request costs nothing.
   const body = await readBody(request, area === 'chat');
   const run = await {
