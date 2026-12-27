@@ -647,11 +647,12 @@ const LISTS = {
   eon: [product('NEXT_FIXED_12M_V174', 12, '2026-12-10T00:00:00Z', { description: 'An exit fee of £50 per fuel will be charged.' }), product('NEXT_DRIVE_FIXED_V38', 12, '2026-12-10T00:00:00Z')],
 };
 const PRICES = { 'OE-FIX-12M-26-12-16': priced(single, 29, 40, 9, 28), NEXT_FIXED_12M_V174: priced(both, 28, 43, 9.2, 28) };
-const suppliers = (change = {}) => ({ url }) => {
+const suppliers = (change = {}) => ({ url, headers }) => {
   const { hostname, pathname } = new URL(url);
   const id = hostname.includes('eonnext') ? 'eon' : 'octopus';
   if (pathname.includes('grid-supply-points')) return Response.json({ results: change.regions ?? [{ group_id: '_C' }] });
   if (change[id]) return change[id]();
+  if (id === 'eon' && !headers['user-agent']) return new Response('', { status: 403 }); // as the real one does
   const [, name, fuel, region, what] = /products\/([^/]+)\/\w+-tariffs\/([EG])-1R-.+-([A-P])\/([\w-]+)\/$/.exec(pathname) ?? [];
   assert.ok(!name || region === 'C');
   return name ? Response.json({ results: (change.prices ?? PRICES)[name]?.[`${fuel}/${what}`] ?? [] }) : Response.json({ next: null, results: LISTS[id] });
@@ -662,7 +663,7 @@ const ENERGY = { ENERGY_SUPPLIERS: 'octopus,eon' };
 /** Runs the comparison here, so that the day can be fixed. */
 async function compare(body, outside = suppliers(), now = NOW) {
   const real = globalThis.fetch; const calls = [];
-  globalThis.fetch = async (url) => { calls.push(String(url)); return outside({ url: String(url) }); };
+  globalThis.fetch = async (url, { headers }) => { calls.push(String(url)); return outside({ url: String(url), headers }); };
   try { return { ...(await cheaper(body, ENERGY, now)()), calls }; } finally { globalThis.fetch = real; }
 }
 
@@ -732,6 +733,7 @@ test('bills: the route checks its input, has its own limit, and has no prices fo
   assert.equal(v.calls.length, 0);
   const r = await ask({ ...bill, name: 'Secret Person' });
   assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).suppliers, ['Octopus Energy', 'E.ON Next']);
   assert.doesNotMatch(JSON.stringify(v.calls), /Secret|garry/i);
   assert.equal(await code(await ask(bill)), 'daily_limit');
 });
