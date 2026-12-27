@@ -57,7 +57,10 @@ async function answer(request, env) {
   const who = await whoIs(request, env);
   if (request.method === 'GET' && pathname === '/v1/me') {
     const [left, liveLeft] = await Promise.all(['written', 'live'].map((kind) => limiter(env, kind).left(who, limitsOf(env, kind))));
-    return Response.json({ tester: who, left, liveLeft });
+    if (app !== 'agent') return Response.json({ tester: who, left, liveLeft });
+    const purse = limiter(env, 'screens');
+    const [screensLeft, spentToday] = await Promise.all([purse.left(who, limitsOf(env, 'screens')), purse.spent()]);
+    return Response.json({ tester: who, left, liveLeft, screens: { left: screensLeft, spentToday, stopsAt: Number(env.SCREENS_DOLLARS_PER_DAY) } });
   }
   const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds|screens)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
