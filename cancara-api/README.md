@@ -63,6 +63,7 @@ Gemini's own Google Search was ruled out: it is paid only for the written models
 At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts and refunds on them. `POST /v1/finds` returns the list. It is the same for everyone, so nothing about any person goes to GOV.UK or to a model. Each find has `needs`, and the phone uses those to decide what may be worth checking.
 
 - **Code decides what is kept.** A find is dropped unless its quote is on the page word for word, every figure is in that quote, and it promises nothing.
+- **An "or" becomes two finds,** as the phone needs every fact in `needs` to be true. The second has `same_as`, the id of the first, so that someone who matches both is shown one.
 - **Two models, through OpenRouter:** a scout, and a checker from another company. It needs `OPENROUTER_API_KEY` and never uses the Gemini key, which is kept for voice and pictures. If the models fail, each page's last finds stay.
 - **OpenRouter requests** go only to companies that neither train on nor keep what is sent (`data_collection: deny`, `zdr: true`), and never above `TEAM_MAX_IN` and `TEAM_MAX_OUT`.
 - **Cost:** a page is sent to a model only when its words, the models or the rules have changed. `NIGHT_BUDGET` stops a run’s spending, in dollars, though the page being read when it is reached is finished first. `NIGHT_RUNS` is the most runs in a day: a second one starts only when the models or rules have changed. Also set a monthly cap on the key itself.

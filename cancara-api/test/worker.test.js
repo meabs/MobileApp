@@ -5,7 +5,7 @@ import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
 import { CAP, cheaper, electricityVat } from '../src/bills.js';
 import { isSame } from '../src/shops.js';
-import { keepBacked, nameFinds, PAGES, scoutPage } from '../src/finds.js';
+import { keepBacked, nameFinds, PAGES, scoutPage, splitEither } from '../src/finds.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
@@ -844,4 +844,18 @@ test('finds: the Gemini key is never used, whether the OpenRouter key is missing
     assert.equal(asked(v) > 0, !('OPENROUTER_API_KEY' in change));
     assert.ok(!v.calls.some((c) => c.url.includes('googleapis')));
   }
+});
+
+test('finds: an "or" on the page is never an "and" on the phone', () => {
+  const got = (f) => splitEither([].concat(f)).map(({ id, needs, same_as: same }) => [id, needs.join(), same]);
+  assert.deepEqual(got(find({ id: 'h-3', needs: ['pregnant', 'child_under_5', 'on_benefits'] })), [['h-3', 'pregnant,on_benefits', undefined], ['h-3-child_under_5', 'child_under_5,on_benefits', 'h-3']]);
+  const low = find({ id: 'c-1', title: 'Council Tax Reduction for people on a low income', needs: ['low_income', 'pays_council_tax'], quote: 'You could be eligible if you’re on a low income or claim benefits.' });
+  assert.deepEqual(got(low), [['c-1', 'low_income,pays_council_tax', undefined], ['c-1-on_benefits', 'on_benefits,pays_council_tax', 'c-1']]);
+  const [, other] = splitEither([low]);
+  assert.equal(other.title, 'Council Tax Reduction');
+  assert.match(other.summary, /also for people on certain benefits\.$/);
+  assert.equal(got(find({ id: 'e-7', needs: ['on_benefits'], quote: 'if you get certain benefits, live in social housing or are on a low income.' }))[1][1], 'low_income');
+  // Left alone: the other half is already there, or the page says "and".
+  assert.equal(got([low, { ...low, id: 'c-2', needs: ['pays_council_tax', 'on_benefits'] }]).length, 2);
+  assert.equal(got(find({ id: 'p-2', needs: ['pension_age', 'low_income'], quote: 'if you’re over State Pension age and on a low income.' })).length, 1);
 });
