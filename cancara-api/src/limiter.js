@@ -17,8 +17,8 @@ export class Limiter extends DurableObject {
   }
 
   /** Takes one request from the tester's allowance, or says why not. A refused request costs nothing. */
-  take(who, { perMinute, perDay, allPerDay }, now = Date.now()) {
-    if (![perMinute, perDay, allPerDay].every(Number.isFinite)) throw new Error('A limit is not set');
+  take(who, { perMinute, perDay, allPerDay, allPerMonth }, now = Date.now()) {
+    if (![perMinute, perDay, allPerDay, allPerMonth ?? 0].every(Number.isFinite)) throw new Error('A limit is not set');
     const minute = Math.floor(now / MINUTE);
     const day = Math.floor(now / DAY);
     const windows = [
@@ -26,6 +26,10 @@ export class Limiter extends DurableObject {
       { key: `d${day}:${who}`, limit: perDay, until: (day + 1) * DAY, code: 'daily_limit' },
       { key: `d${day}*`, limit: allPerDay, until: (day + 1) * DAY, code: 'daily_limit' },
     ];
+    if (allPerMonth !== undefined) {
+      const date = new Date(now);
+      windows.push({ key: `month${date.toISOString().slice(0, 7)}*`, limit: allPerMonth, until: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1), code: 'monthly_limit' });
+    }
     return this.spend(windows, now);
   }
 

@@ -18,7 +18,7 @@
     "CLIENT_ID": "cancara-poc-1",
     // The iPhone app has its own, so that it gets the instructions and tools that match what it can do.
     "IPHONE_CLIENT_ID": "cancara-ios-1",
-    // The agent-first app, which has only /v1/screens.
+    // The agent-first app, which has /v1/screens, /v1/live and three lookups: cheaper, finds and shops.
     "AGENT_CLIENT_ID": "cancara-agent-1",
     // In order of preference. The next answers when one is overloaded.
     "TEXT_MODELS": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
@@ -38,6 +38,8 @@
     // Price searches are paid for by the search, so they have their own, smaller limits.
     "SHOPS_PER_DAY": "30",
     "ALL_SHOPS_PER_DAY": "100",
+    // Each check uses two searches, and Brave's free credit covers about 1,000 a month.
+    "ALL_SHOPS_PER_MONTH": "450",
     // Whose energy prices to check: octopus, eon. Take one out here to stop using it.
     "ENERGY_SUPPLIERS": "octopus,eon",
     "BILLS_PER_DAY": "20",

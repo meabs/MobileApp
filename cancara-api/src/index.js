@@ -42,9 +42,11 @@ const limitsOf = (env, kind) => ({
   perMinute: Number(env.PER_MINUTE),
   perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
   allPerDay: Number(env[`ALL_${PREFIX[kind]}PER_DAY`]),
+  ...(kind === 'shops' && { allPerMonth: Number(env.ALL_SHOPS_PER_MONTH) }), // Brave's free searches are counted by the month
 });
-// The agent-first app makes screens and talks, with its own instructions and tools. Nothing else here is for it, and screens are only for it.
-const mayUse = (app, area) => (app === 'agent' ? area === 'screens' || area === 'live' : area !== 'screens');
+// The agent-first app makes screens and talks, with its own instructions and tools, and its hired agents look things up. Screens are only for it.
+const HIRED = ['cheaper', 'finds', 'shops'];
+const mayUse = (app, area) => (app === 'agent' ? ['screens', 'live', ...HIRED].includes(area) : area !== 'screens');
 const nightly = (env) => env.NIGHTLY.get(env.NIGHTLY.idFromName('everyone'));
 const limiter = (env, kind) => env.LIMITER.get(env.LIMITER.idFromName(kind));
 
@@ -83,10 +85,11 @@ async function answer(request, env) {
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
   const kind = Object.hasOwn(PREFIX, area) ? area : 'written';
-  const allowed = await limiter(env, kind).take(who, limitsOf(env, kind));
+  const allowed = await limiter(env, kind).take(app === 'agent' && HIRED.includes(kind) ? `${who}+agent` : who, limitsOf(env, kind)); // its lookups have a day's count of their own, inside the same total for everyone
   if (!allowed.ok) {
-    const message = allowed.code === 'slow_down' ? 'That’s a lot at once. Try again in a minute.' : 'Today’s allowance is used up. It starts again at midnight UTC.';
-    throw new Problem(429, allowed.code, message, { 'retry-after': String(allowed.retryAfter) });
+    const message = { slow_down: 'That’s a lot at once. Try again in a minute.', monthly_limit: 'This month’s allowance is used up.' }[allowed.code] ?? 'Today’s allowance is used up. It starts again at midnight UTC.';
+    // The apps already know daily_limit, so the month's stop is told the same way.
+    throw new Problem(429, allowed.code === 'monthly_limit' ? 'daily_limit' : allowed.code, message, { 'retry-after': String(allowed.retryAfter) });
   }
   return run();
 }

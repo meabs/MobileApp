@@ -8,8 +8,10 @@ const all = (properties) => ({ type: 'object', additionalProperties: false, requ
 const of = (...x) => ({ type: 'string', enum: x });
 const many = (items) => ({ type: 'array', items });
 
-/** The first version is what the first build of the agent-first app reads. The second adds everyday banking, and the app has to ask for it. */
-const shape = (two) => all({
+/** The first version is what the first build of the agent-first app reads. The second adds everyday banking, and the app has to ask for it.
+ * `market` adds the agents that can be hired to look things up, for an app that lists them. */
+const MARKET = ['Switcher', 'Claims', 'Shopper', 'Guard'];
+const shape = (two, market) => all({
   values: many(all({
     id: S, kind: of('find', 'work', 'assume'), label: S, unit: of('pounds', 'percent', 'count', 'months', 'days', ...(two ? [] : ['minutes'])),
     source: of('', 'payments', 'regular', 'balances', 'goals', 'jobs', ...(two ? ['rewards', 'planned', 'cards'] : ['offers'])), field: of('amount', 'old_price', 'rise', 'target', 'each_month', ...(two ? [] : ['minutes_away'])),
@@ -18,20 +20,23 @@ const shape = (two) => all({
   })),
   headline: all({ test: S, yes: S, no: S }),
   widgets: many(all({
-    kind: of('figure', 'compare', 'breakdown', 'trend', 'list', 'slider', 'progress', 'job', 'note', 'nearby', ...(two ? ['details'] : [])), title: S, text: S, values: many(S), agent: of('', 'Bills', 'Cash', 'Goals', 'Perks'),
+    kind: of('figure', 'compare', 'breakdown', 'trend', 'list', 'slider', 'progress', 'job', 'note', 'nearby', ...(two ? ['details'] : [])), title: S, text: S, values: many(S), agent: of('', 'Bills', 'Cash', 'Goals', 'Perks', ...(market ? MARKET : [])),
     ...(two && { what: S, where: S }), // the kind of place and the town, for the phone to look up
   })),
   // Who does what. The app checks each one against that agent's limits, and asks the person when it must.
   // The second version can propose a payment or a change to a card. The app never does one without a tap.
   steps: many(all({
-    agent: S, say: S, tool: of('look', 'cancel', 'switch', 'save', 'goal', 'hire', ...(two ? ['pay', 'move', 'request', 'change', 'set', 'replace'] : [])), name: S, formula: S, values: many(S),
+    agent: S, say: S, tool: of('look', 'cancel', 'switch', 'save', 'goal', 'hire', ...(two ? ['pay', 'move', 'request', 'change', 'set', 'replace'] : []), ...(market ? ['work'] : [])), name: S, formula: S, values: many(S),
     ...(two && { from: S, when: S, every: of('once', 'week', 'month'), setting: of('', 'frozen', 'online', 'abroad', 'contactless', 'cash_limit'), on: of('yes', 'no'), note: S }),
+    ...(market && { amount: N }), // the price a shop asked
   })),
   missing: S,
 });
-export const SHAPES = { 1: shape(false), 2: shape(true) };
+export const SHAPES = { 1: shape(false), 2: shape(true), market: shape(true, true) };
+/** Does this app know the agents that can be hired? `names` is what it sent. */
+export const hasMarket = (names) => MARKET.every((a) => new RegExp(`^agents:.*\\b${a}\\b`, 'm').test(names));
 
-const MOST = { values: 24, widgets: 4, steps: 6, text: 400, place: 40 };
+const MOST = { values: 24, widgets: 4, steps: 6, text: 400, place: 40, product: 120 };
 const FORMULA = /^[\w\s+\-*/().,{}]*$/;
 const CALLS = new Set(['min', 'max', 'take_home']);
 // Words on the screen are plain text: no links, addresses or code. A payee's name, such as Booking.com, is fine.
@@ -53,8 +58,8 @@ function copy(shape, v) {
 
 const bare = (id) => id.replace(/^\{(.*)\}$/, '$1');
 
-export function checkPlan(answer, version = 1) {
-  const plan = copy(SHAPES[version], answer);
+export function checkPlan(answer, version = 1, market = false) {
+  const plan = copy(SHAPES[market ? 'market' : version], answer);
   const { values, headline, widgets, steps, missing } = plan;
   // Models sometimes write an id as they would in text, {like_this}.
   for (const x of [...widgets, ...steps]) x.values = x.values.map(bare);
@@ -74,6 +79,12 @@ export function checkPlan(answer, version = 1) {
   // Agents can be hired and sacked, so the app checks that this one exists.
   if (!steps.every((s) => s.agent.trim() && s.say.trim())) bad('step');
   if (steps.some((s) => s.when && !/^\d{4}-\d\d-\d\d$/.test(s.when))) bad('day');
+  if (market) for (const s of steps) {
+    if (s.tool !== 'work') { s.amount = 0; continue; }
+    if (!['Switcher', 'Claims', 'Shopper'].includes(s.agent) || s.name.length > MOST.product || s.amount < 0) bad('work');
+    if (s.agent === 'Claims') s.name = '';
+    if (s.agent !== 'Shopper') s.amount = 0;
+  }
   if ([headline.yes, headline.no, missing, ...values.map((v) => v.label), ...widgets.flatMap((w) => [w.title, w.text, w.what ?? '', w.where ?? '']), ...steps.flatMap((s) => [s.agent, s.say, s.name, s.from ?? '', s.note ?? ''])].some((t) => NOT_PLAIN.test(t))) bad('not plain text');
   return plan;
 }

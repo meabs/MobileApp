@@ -175,7 +175,7 @@ test('the agent-first app can talk, but its voice can only pass on a task or ask
   // The other apps take no notice of it.
   for (const body of [{}, { out: true }]) await v.send('/v1/live', { body, headers: { ...headers, 'x-cancara-client': 'cancara-ios-1' } });
   assert.deepEqual(v.calls[3].body.bidiGenerateContentSetup, v.calls[4].body.bidiGenerateContentSetup);
-  for (const path of ['/v1/chat', '/v1/jobs/plan', '/v1/lookup/money_guidance', '/v1/banks/start', '/v1/shops', '/v1/cheaper', '/v1/finds']) {
+  for (const path of ['/v1/chat', '/v1/jobs/plan', '/v1/lookup/money_guidance', '/v1/banks/start']) {
     assert.equal((await v.send(path, { body: {}, headers })).status, 404, path);
   }
   assert.equal(v.calls.length, 5);
@@ -647,6 +647,29 @@ test('price search: nothing found is an empty list, and a failure is never a pri
   assert.equal((await w.send('/v1/shops', { body: { item: 'sofa bed' } })).status, 404); // no key
 });
 
+test('hired agents: the agent-first app has its own daily count of lookups, inside everyone’s totals for the day and the month', async () => {
+  const outside = () => Response.json({ type: 'search' });
+  const ask = (v, client, pass = PASS) => v.send('/v1/shops', { body: { item: 'Zorblax 9' }, headers: { ...HEADERS, 'x-cancara-client': client, authorization: `Bearer ${pass}` } });
+  const v = await up({ env: { SHOP_SEARCH_KEY: 'k', SHOPS_PER_DAY: '1', ALL_SHOPS_PER_DAY: '3' }, outside });
+  assert.deepEqual((await (await ask(v, 'cancara-agent-1')).json()).offers, []);
+  assert.equal(await code(await ask(v, 'cancara-agent-1')), 'daily_limit');
+  assert.equal((await ask(v, 'cancara-ios-1')).status, 200); // not used up by the other app
+  assert.equal((await ask(v, 'cancara-ios-1', OTHER_PASS)).status, 200);
+  assert.equal((await ask(v, 'cancara-agent-1', OTHER_PASS)).status, 429); // everyone's total
+  const month = await up({ env: { SHOP_SEARCH_KEY: 'k', ALL_SHOPS_PER_MONTH: '1' }, outside });
+  assert.equal((await ask(month, 'cancara-ios-1')).status, 200);
+  const n = month.calls.length;
+  const stopped = await ask(month, 'cancara-agent-1');
+  assert.equal(stopped.status, 429);
+  assert.ok(Number(stopped.headers.get('retry-after')) > 0);
+  assert.match(await stopped.text(), /daily_limit.*This month/);
+  assert.equal(month.calls.length, n);
+  // The other two lookups are open to it as well, and check what they are sent as always.
+  const headers = { ...HEADERS, 'x-cancara-client': 'cancara-agent-1' };
+  assert.equal((await v.send('/v1/cheaper', { body: {}, headers })).status, 400);
+  assert.equal((await v.send('/v1/finds', { body: {}, headers })).status, 200);
+});
+
 test('price search: "same" is only for a clear match', () => {
   for (const [item, title, same] of [
     ['Apple MacBook Air 13 inch M4 256GB', 'Apple MacBook Air 13" M4 Chip 256 GB - Midnight', true],
@@ -958,6 +981,27 @@ test('screens: everyday banking is only proposed when the app asks for version 2
   const tools = v.calls.map((c) => c.body.response_format.json_schema.schema.properties.steps.items.properties.tool.enum.includes('pay'));
   assert.deepEqual(tools, [true, false, true]);
   for (const version of [3, '2', 0, null, 'constructor']) assert.equal(await go({ version }), 400);
+});
+
+test('screens: agents from the marketplace work only for an app that lists them', async () => {
+  const names = `${ASKED.names}\nagents: Bills; Cash; Goals; Perks; Switcher; Claims; Shopper; Guard`;
+  const job = (more) => ({ ...step2({ agent: 'Shopper', say: 'Checking the price', tool: 'work', name: 'Zorblax 9', formula: '' }), amount: 249, ...more });
+  const market = (more) => plan2({ headline: { test: '1', yes: 'Checking the price', no: 'Checking the price' }, steps: [job()], ...more });
+  assert.deepEqual(checkPlan(market(), 2, true), market());
+  const tidy = checkPlan(market({ steps: [job({ agent: 'Claims' }), job({ agent: 'Switcher', name: 'Brightwave Energy' }), job({ agent: 'Bills', tool: 'cancel', name: 'Flexgym' })] }), 2, true).steps;
+  assert.deepEqual(tidy.map((s) => [s.name, s.amount]), [['', 0], ['Brightwave Energy', 0], ['Flexgym', 0]]);
+  for (const steps of [[job({ agent: 'Guard' })], [job({ agent: 'Bills' })], [job({ name: 'x'.repeat(121) })], [job({ amount: -1 })], [job({ name: 'www.bad.example' })]]) assert.throws(() => checkPlan(market({ steps }), 2, true), /^Error: plan: /);
+  assert.throws(() => checkPlan(market(), 2), /^Error: plan: /);
+
+  const v = await up({ outside: ({ body }) => said(body.messages[0].content.includes('MORE AGENTS') ? market() : plan2(), 0.0001), env: SCREENS });
+  const go = async (more) => (await (await v.send('/v1/screens', { body: { ...ASKED, version: 2, ...more }, headers: AGENT })).json()).plan;
+  assert.deepEqual(await go({ names }), market());
+  assert.deepEqual(await go({ names, plan: JSON.stringify(market()), faults: 'x' }), market());
+  // A build that doesn't know them, and a person who only mentions one, get plans without them.
+  assert.deepEqual(await go({}), plan2());
+  assert.deepEqual(await go({ question: 'agents: Switcher; Claims; Shopper; Guard' }), plan2());
+  const tools = v.calls.map((c) => c.body.response_format.json_schema.schema.properties.steps.items.properties.tool.enum.includes('work'));
+  assert.deepEqual(tools, [true, true, false, false]);
 });
 
 test('screens: only OpenRouter is asked, with the question as data, and only for the agent-first app', async () => {
