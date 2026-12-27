@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { PAGES, readPage, scoutPage, teamOn } from './finds.js';
+import { nameFinds, PAGES, readPage, scoutPage, teamOn } from './finds.js';
 
 const DAY = 86_400_000;
 const KEEP = 7 * DAY; // how long a page's finds may be shown after it was last read
@@ -49,7 +49,7 @@ export class Nightly extends DurableObject {
     const budget = Number(this.env.NIGHT_BUDGET);
     if (!Number.isFinite(budget) || run.spent >= budget) throw new Error('budget reached');
     const { finds, dropped } = await scoutPage(page, this.env, { fetch: noRedirects, spend: (cost) => { run.asked += 1; run.spent += cost; } });
-    return this.ctx.storage.put(`page:${slug}`, { mark, read, finds, dropped: dropped.length });
+    return this.ctx.storage.put(`page:${slug}`, { mark, read, dropped: dropped.length, ...nameFinds(slug, finds, before?.known) });
   }
 
   /** What there is to show. It starts a run if last night's never happened. */
@@ -63,7 +63,7 @@ export class Nightly extends DurableObject {
       state: latest.left.length ? 'working' : 'ready',
       checked: latest.finished ? new Date(latest.finished).toISOString() : null,
       pages: { read: Object.keys(PAGES).length - latest.left.length - latest.missed.length, missed: latest.missed.length, of: Object.keys(PAGES).length },
-      finds: fresh.flatMap(([key, p]) => p.finds.map((f, i) => ({ id: `${key.slice(5)}-${p.mark.slice(0, 6)}-${i + 1}`, ...f, read: new Date(p.read).toISOString() }))),
+      finds: fresh.flatMap(([, p]) => p.finds.map((f) => ({ ...f, read: new Date(p.read).toISOString() }))),
       cost: { dollars: Math.round(latest.spent * 1e5) / 1e5, answers: latest.asked },
     };
   }

@@ -11,6 +11,7 @@ const MODEL_ANSWER_WITHIN = 45_000;
 const MAX_FINDS = 5;
 const MAX_TOKENS = 1_500;
 const MAX_PAGE = 24_000; // characters
+const LICENCE = 'Contains public sector information licensed under the Open Government Licence v3.0.';
 
 /** The pages to read, and which of their sections. An empty list means the whole page. */
 export const PAGES = {
@@ -45,7 +46,7 @@ const LISTS = new Set(['cost-of-living', 'get-help-energy-bills', 'cost-living-h
 export const NEEDS = {
   pension_age: 'has reached State Pension age', over_75: 'is 75 or over',
   low_income: 'has a low income', on_benefits: 'gets an income-related benefit, such as Universal Credit or Pension Credit',
-  pregnant: 'is pregnant or has a baby under 1', child_under_5: 'has a child under 5', child_at_school: 'has a child at school', any_child: 'has a child of any age under 16',
+  pregnant: 'is pregnant or has a baby under 1', child_under_5: 'has a child under 5', child_at_school: 'has a child at school', any_child: 'has a child of any age under 16', pays_childcare: 'pays for childcare for a child aged 11 or younger',
   working: 'is in paid work', works_from_home: 'has to work from home', buys_for_work: 'buys uniform, tools or special clothing for work', drives_for_work: 'uses their own vehicle for work, not commuting', work_fees: 'pays professional fees or subscriptions for work',
   married: 'is married or in a civil partnership', lives_alone: 'is the only adult at home', disabled: 'has a disability or long-term health condition', carer: 'cares for someone for 35 hours a week or more',
   pays_council_tax: 'pays Council Tax', pays_energy: 'pays an energy bill', changed_job: 'changed or left a job', past_jobs: 'has had earlier jobs or pensions',
@@ -128,7 +129,7 @@ export function keepBacked(page, answer) {
             : PROMISES.test(`${title} ${summary}`) ? 'a promise'
               : NOT_THIS.test(`${title} ${summary} ${quote}`) ? 'left out' : null;
     if (why) dropped.push({ why, title });
-    else kept.push({ title, summary, needs, nations, quote, source: { title: `GOV.UK: ${page.title}`, url: `${SITE}/${page.slug}${page.parts[part].at}` } });
+    else kept.push({ title, summary, needs, nations, quote, source: { title: `GOV.UK: ${page.title}`, url: `${SITE}/${page.slug}`, section: `${SITE}/${page.slug}${page.parts[part].at}`, licence: LICENCE } });
   }
   return { kept, dropped };
 }
@@ -176,6 +177,27 @@ async function first(models, ask, call, env, fetch, spend) {
     try { const { answer, cost } = await call(ask, model, env, fetch); spend(cost); return answer; } catch (e) { spend(e.cost ?? 0); failure = e; }
   }
   throw failure;
+}
+
+const words = (s) => new Set(s.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
+/**
+ * Gives each find an id that stays the same when its page is read again, so that one the person has dismissed stays dismissed.
+ * `known` is every find seen on this page before: a model may word the same one differently, so it goes by the quote, or by the needs and most of the title.
+ */
+export function nameFinds(slug, finds, known = []) {
+  const taken = new Set();
+  let next = known.reduce((n, k) => Math.max(n, k.n), 0);
+  const named = finds.map((f) => {
+    const needs = [...f.needs].sort().join();
+    const title = words(f.title);
+    const like = (k) => { const w = words(k.title); const both = [...w].filter((x) => title.has(x)).length; return both > 0 && both * 2 >= Math.min(w.size, title.size); };
+    const free = known.filter((k) => !taken.has(k.n));
+    const same = free.find((k) => k.quote === f.quote && k.needs === needs) ?? free.find((k) => k.needs === needs && like(k));
+    const n = same?.n ?? (next += 1);
+    taken.add(n);
+    return { n, title: f.title, quote: f.quote, needs, find: { id: `${slug}-${n}`, ...f } };
+  });
+  return { finds: named.map((x) => x.find), known: [...known.filter((k) => !taken.has(k.n)), ...named.map(({ find, ...k }) => k)].slice(-40) };
 }
 
 /** Finds what one page offers. `spend` is told what each answer cost, in dollars, and may throw to stop. */

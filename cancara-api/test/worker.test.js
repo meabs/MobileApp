@@ -5,7 +5,7 @@ import { connection } from '../src/access.js';
 import { createCancara } from '../client/cancara.js';
 import { CAP, cheaper, electricityVat } from '../src/bills.js';
 import { isSame } from '../src/shops.js';
-import { keepBacked, PAGES, scoutPage } from '../src/finds.js';
+import { keepBacked, nameFinds, PAGES, scoutPage } from '../src/finds.js';
 import { BANK, fakeBank } from './bank.js';
 import { CLIENT, PASS, HEADERS, OTHER_PASS, start, streamed } from './helpers.js';
 
@@ -745,7 +745,9 @@ const PAGE = { slug: 'the-warm-home-discount-scheme', title: GRANT.title, text: 
 
 test('finds: only what the page itself backs up is kept', () => {
   const { kept: [ok], dropped } = keepBacked(PAGE, { finds: [find()] });
-  assert.equal(ok.source.url, 'https://www.gov.uk/the-warm-home-discount-scheme/overview');
+  assert.equal(ok.source.url, 'https://www.gov.uk/the-warm-home-discount-scheme');
+  assert.equal(ok.source.section, 'https://www.gov.uk/the-warm-home-discount-scheme/overview');
+  assert.match(ok.source.licence, /Open Government Licence v3\.0/);
   assert.deepEqual([ok.needs, ok.nations, dropped], [['on_benefits'], ['England', 'Wales'], []]);
   assert.equal(keepBacked(PAGE, { finds: [find({ summary: 'It may take £150 off a bill.' })] }).kept.length, 1);
   assert.deepEqual(keepBacked(PAGE, { finds: [find({ nations: ['Scotland', 'England'] })] }).kept[0].nations, ['England']); // the page never names Scotland
@@ -754,6 +756,17 @@ test('finds: only what the page itself backs up is kept', () => {
     assert.deepEqual(keepBacked(PAGE, { finds: [find(more)] }), { kept: [], dropped: [{ why, title: more.title ?? 'Warm Home Discount' }] }, JSON.stringify(more));
   }
   for (const odd of [null, {}, { finds: 'x' }, { finds: [null, 3] }]) assert.equal(keepBacked(PAGE, odd).kept.length, 0);
+});
+
+test('finds: an id stays the same when a page is read again and worded differently', () => {
+  const [a, b, c] = [find({ title: 'Cheaper broadband tariffs' }), find({ title: 'Jobcentre travel card', quote: 'other words' }), find({ title: 'Travel card for carers', needs: ['carer'] })];
+  const one = nameFinds('p', [a, b]);
+  assert.deepEqual(one.finds.map((f) => f.id), ['p-1', 'p-2']);
+  const two = nameFinds('p', [c, { ...b, title: 'Discounted travel card', quote: 'new words' }], one.known);
+  assert.deepEqual(two.finds.map((f) => f.id), ['p-3', 'p-2']);
+  // It went away for a night, and then came back.
+  assert.deepEqual(nameFinds('p', [{ ...a, title: 'Broadband social tariffs' }], two.known).finds.map((f) => f.id), ['p-1']);
+  assert.equal(new Set(nameFinds('p', [a, a, a], two.known).finds.map((f) => f.id)).size, 3);
 });
 
 const TEAM = { NIGHT_TEAM: 'on', OPENROUTER_API_KEY: 'k', SCOUT_MODELS: 'a/scout,a/spare', CHECK_MODELS: 'b/checker', TEAM_MAX_IN: '0.35', TEAM_MAX_OUT: '2.5' };
