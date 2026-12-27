@@ -34,7 +34,9 @@ export function checkPaper(answer, { words, today, bills }) {
   const page = even(words);
   const known = new Set(numbers(`${words}\n${today}`));
   const plain = (s, most) => s.length <= most && !NOT_PLAIN.test(s) && !PROMISES.test(s) && numbers(s).every((n) => known.has(n));
-  for (const k of ['from', 'head', 'line', 'worry']) if (!plain(p[k], MOST[k])) bad(k);
+  // A warning is never lost over its wording. "Check that it is genuine" is fine in one, and a plain one stands in for any other fault.
+  if (p.worry.trim() && !plain(p.worry.replace(/\b(genuine|legitimate|real)\b/gi, ''), MOST.worry)) p.worry = 'Something on this page looks wrong. Check with the company first, on a number you already have.';
+  for (const k of ['from', 'head', 'line']) if (!plain(p[k], MOST[k])) bad(k);
   if (!p.head.trim() || !p.line.trim()) bad('empty');
   const backed = (q) => q.trim() && q.length <= MOST.quote && !NOT_PLAIN.test(q) && !q.includes('•••') && page.includes(even(q));
   // A point or a move that the page doesn't back is left out, and the rest still helps.
