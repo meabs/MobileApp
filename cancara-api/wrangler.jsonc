@@ -43,15 +43,15 @@
     "FINDS_PER_DAY": "50",
     "ALL_FINDS_PER_DAY": "300",
     // The overnight check. "off" uses NIGHT_MODELS, one Gemini model at a time. "on" uses a scout and a checker through OpenRouter.
-    "NIGHT_TEAM": "off",
+    "NIGHT_TEAM": "on",
     "NIGHT_MODELS": "gemini-3.5-flash-lite,gemini-3.1-flash-lite",
-    "SCOUT_MODELS": "anthropic/claude-haiku-5.5,google/gemini-3.5-flash-lite",
-    "CHECK_MODELS": "openai/gpt-6-luna,google/gemini-3.5-flash-lite",
+    "SCOUT_MODELS": "anthropic/claude-haiku-5.5",
+    "CHECK_MODELS": "openai/gpt-6-luna",
     // The most to pay, in dollars: for a million tokens in and out, and for one night.
-    "TEAM_MAX_IN": "0.35",
-    "TEAM_MAX_OUT": "2.5",
-    "NIGHT_BUDGET": "0.05",
-    // Between pages, so that Gemini's free allowance isn't used up at once.
+    "TEAM_MAX_IN": "0.15",
+    "TEAM_MAX_OUT": "0.75",
+    "NIGHT_BUDGET": "0.025",
+    // Between pages when Gemini works alone, so that its free allowance isn't used up at once.
     "NIGHT_GAP_MS": "6000",
     "LIVE_PER_DAY": "30",
     "ALL_LIVE_PER_DAY": "100"

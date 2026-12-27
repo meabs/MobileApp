@@ -8,13 +8,18 @@ const RULES = '1'; // change this when the instructions or the checks change, so
 const noRedirects = (url, init) => fetch(url, { ...init, redirect: 'manual' });
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 
+const modelsOf = (env) => (teamOn(env) ? `${env.SCOUT_MODELS}|${env.CHECK_MODELS}` : env.NIGHT_MODELS);
+
 /** One run a night for everyone. It does one page at a time, so that each stays small enough for the free plan's processor time. */
 export class Nightly extends DurableObject {
-  /** Starts a run, unless today's has already started. */
+  /** Starts a run, unless today's has already started. Other models get their own run, but share the day's budget. */
   async begin(now = Date.now()) {
     const day = Math.floor(now / DAY);
-    if ((await this.ctx.storage.get('day')) === day) return false;
-    await this.ctx.storage.put({ day, run: { started: now, left: Object.keys(PAGES), tries: 0, asked: 0, spent: 0, missed: [] } });
+    const models = modelsOf(this.env);
+    const last = await this.ctx.storage.get('run');
+    const today = last?.day === day;
+    if (today && last.models === models) return false;
+    await this.ctx.storage.put('run', { day, models, started: now, left: Object.keys(PAGES), tries: 0, asked: 0, spent: 0, before: today ? last.before + last.spent : 0, missed: [] });
     await this.ctx.storage.setAlarm(now);
     return true;
   }
@@ -35,27 +40,26 @@ export class Nightly extends DurableObject {
     }
     if (!run.left.length) run.finished = Date.now();
     await this.ctx.storage.put('run', run);
-    if (run.left.length) await this.ctx.storage.setAlarm(Date.now() + Number(this.env.NIGHT_GAP_MS));
+    if (run.left.length) await this.ctx.storage.setAlarm(Date.now() + (teamOn(this.env) ? 0 : Number(this.env.NIGHT_GAP_MS)));
   }
 
   async read(slug, run) {
     const page = await readPage(slug, noRedirects);
-    const models = teamOn(this.env) ? `${this.env.SCOUT_MODELS}|${this.env.CHECK_MODELS}` : this.env.NIGHT_MODELS;
-    const mark = await hash([RULES, models, page.text].join('\n'));
+    const mark = await hash([RULES, run.models, page.text].join('\n'));
     const before = await this.ctx.storage.get(`page:${slug}`);
     const read = Date.now();
     // Most nights a page hasn't changed, so no model is asked and nothing is spent.
     if (before?.mark === mark) return this.ctx.storage.put(`page:${slug}`, { ...before, read });
     const budget = Number(this.env.NIGHT_BUDGET);
-    if (!Number.isFinite(budget) || run.spent >= budget) throw new Error('budget reached');
+    if (!Number.isFinite(budget) || run.before + run.spent >= budget) throw new Error('budget reached');
     const { finds, dropped } = await scoutPage(page, this.env, { fetch: noRedirects, spend: (cost) => { run.asked += 1; run.spent += cost; } });
-    return this.ctx.storage.put(`page:${slug}`, { mark, read, dropped: dropped.length, ...nameFinds(slug, finds, before?.known) });
+    return this.ctx.storage.put(`page:${slug}`, { mark, read, dropped: dropped.map((d) => d.why), ...nameFinds(slug, finds, before?.known) });
   }
 
   /** What there is to show. It starts a run if last night's never happened. */
   async finds(now = Date.now()) {
     const run = await this.ctx.storage.get('run');
-    if (!run || now - run.started > DAY + 3_600_000) await this.begin(now);
+    if (!run || now - run.started > DAY + 3_600_000 || run.models !== modelsOf(this.env)) await this.begin(now);
     const latest = (await this.ctx.storage.get('run')) ?? run;
     const pages = await this.ctx.storage.list({ prefix: 'page:' });
     const fresh = [...pages].filter(([key, p]) => Object.hasOwn(PAGES, key.slice(5)) && now - p.read < KEEP);
@@ -64,6 +68,8 @@ export class Nightly extends DurableObject {
       checked: latest.finished ? new Date(latest.finished).toISOString() : null,
       pages: { read: Object.keys(PAGES).length - latest.left.length - latest.missed.length, missed: latest.missed.length, of: Object.keys(PAGES).length },
       finds: fresh.flatMap(([, p]) => p.finds.map((f) => ({ ...f, read: new Date(p.read).toISOString() }))),
+      dropped: fresh.flatMap(([, p]) => p.dropped).reduce((all, why) => ({ ...all, [why]: (all[why] ?? 0) + 1 }), {}),
+      models: latest.models,
       cost: { dollars: Math.round(latest.spent * 1e5) / 1e5, answers: latest.asked },
     };
   }
