@@ -195,6 +195,10 @@ export function nameFinds(slug, finds, known = []) {
   return { finds: named.map((x) => x.find), known: [...known.filter((k) => !taken.has(k.n)), ...named.map(({ find, ...k }) => k)].slice(-40) };
 }
 
+const same = (a, b) => ['quote', 'needs', 'nations'].every((k) => String(a[k]) === String(b[k]));
+/** The same words for the same people are one find, however the title puts it. */
+export const noRepeats = (finds) => finds.filter((f, i) => !finds.slice(0, i).some((k) => same(k, f)));
+
 /** Finds what one page offers. `spend` is told what each answer cost, in dollars, and may throw to stop. */
 export async function scoutPage(page, env, { fetch = globalThis.fetch, spend = () => {} } = {}) {
   // Only ever OpenRouter: the Gemini key is kept for voice and pictures. With no answer this throws, and the page's last finds stay.
@@ -220,7 +224,7 @@ export async function scoutPage(page, env, { fetch = globalThis.fetch, spend = (
   let two;
   try { two = await round(againAsk(page, fixable)); } catch { return { finds: one.kept, dropped: one.dropped }; }
   return {
-    finds: [...one.kept, ...two.kept.filter((f) => !one.kept.some((k) => k.title === f.title || (k.quote === f.quote && String(k.needs) === String(f.needs))))].slice(0, MAX_FINDS + 1),
+    finds: noRepeats([...one.kept, ...two.kept]).slice(0, MAX_FINDS + 1),
     dropped: [...one.dropped.filter((d) => !reason(d)), ...two.dropped],
   };
 }
