@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { nameFinds, PAGES, readPage, scoutPage, teamOn } from './finds.js';
+import { nameFinds, noRepeats, PAGES, readPage, scoutPage } from './finds.js';
 
 const DAY = 86_400_000;
 const KEEP = 7 * DAY; // how long a page's finds may be shown after it was last read
@@ -8,7 +8,7 @@ const RULES = '4'; // change this when the instructions or the checks change, so
 const noRedirects = (url, init) => fetch(url, { ...init, redirect: 'manual' });
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 
-const modelsOf = (env) => `${RULES}:` + (teamOn(env) ? `${env.SCOUT_MODELS}|${env.CHECK_MODELS}` : env.NIGHT_MODELS);
+const modelsOf = (env) => `${RULES}:${env.SCOUT_MODELS}|${env.CHECK_MODELS}`;
 
 /** One run a night for everyone. It does one page at a time, so that each stays small enough for the free plan's processor time. */
 export class Nightly extends DurableObject {
@@ -40,7 +40,7 @@ export class Nightly extends DurableObject {
     }
     if (!run.left.length) run.finished = Date.now();
     await this.ctx.storage.put('run', run);
-    if (run.left.length) await this.ctx.storage.setAlarm(Date.now() + (teamOn(this.env) ? 0 : Number(this.env.NIGHT_GAP_MS)));
+    if (run.left.length) await this.ctx.storage.setAlarm(Date.now());
   }
 
   async read(slug, run) {
@@ -67,7 +67,7 @@ export class Nightly extends DurableObject {
       state: latest.left.length ? 'working' : 'ready',
       checked: latest.finished ? new Date(latest.finished).toISOString() : null,
       pages: { read: Object.keys(PAGES).length - latest.left.length - latest.missed.length, missed: latest.missed.length, of: Object.keys(PAGES).length },
-      finds: fresh.flatMap(([, p]) => p.finds.map((f) => ({ ...f, read: new Date(p.read).toISOString() }))),
+      finds: fresh.flatMap(([, p]) => noRepeats(p.finds).map((f) => ({ ...f, read: new Date(p.read).toISOString() }))),
       dropped: fresh.flatMap(([, p]) => p.dropped).reduce((all, { why }) => ({ ...all, [why]: (all[why] ?? 0) + 1 }), {}),
       ...(details && { models: latest.models, refused: fresh.flatMap(([key, p]) => p.dropped.map((d) => ({ page: key.slice(5), ...d }))) }),
       cost: { dollars: Math.round(latest.spent * 1e5) / 1e5, answers: latest.asked },
