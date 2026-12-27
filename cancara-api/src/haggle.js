@@ -16,6 +16,9 @@ const GIVES_IT_AWAY = /\b(my|our|her|his|their|the customer['’]s) (absolute |v
 const IN_WORDS = /\b(thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|quid|half price|percent|per cent)\b|%/i;
 // Well-known names a made-up seller might reach for. Capitals matter: "three" and "sky" are words.
 const REAL = /\b(EE|O2|BT|Vodafone|Three Mobile|Virgin|Sky|TalkTalk|Plusnet|giffgaff|Tesco|Asda|Sainsbury['’]?s|Lidl|Aldi|Amazon|eBay|Gumtree|Currys|Argos|Halfords|John Lewis|Octopus|E\.?ON|British Gas|EDF|Ovo|OVO|Netflix|Spotify|Apple|Samsung|Google|PureGym|Barclays|HSBC|NatWest|Monzo|Santander)\b/;
+// Nobody has said these, so one side would be promising them for a person who never did.
+const EXTRAS = /\b(cash|collect(ion|ing)?|pick(ed|ing)? (it |this )?up|deliver(y|ed|ing)?|in full|up ?front|weekend|today|tonight|tomorrow|this week|(mon|tues|wednes|thurs|fri|satur|sun)day|(good|great|excellent|mint|perfect|poor|bad) (nick|condition|shape|order)|well[ -]maintained)\b/gi;
+const PAYS = /\b(I|we)(['’](d|ll|m|re)| would| will| can| could| am| are)?( (like|want|love|prefer|happy|willing|able|ready|be|rather|only|still))* (to )?pay\b/i;
 const bad = (why) => { throw new Error(`haggle: ${why}`); }; // never the words or the limit
 const pence = (n) => Math.round(n * 100);
 
@@ -52,6 +55,8 @@ export function checkTurn(answer, { side, about, monthly, opening, secret, longe
   if (!t.say.trim() || t.say.length > MOST.say || NOT_PLAIN.test(t.say)) bad('not plain text');
   if (GIVES_IT_AWAY.test(t.say)) bad('hints at its limit');
   if (IN_WORDS.test(t.say) || !figuresAreKnown(t.say, prices, about)) bad('a figure nobody gave');
+  if ([...t.say.matchAll(EXTRAS)].some(([x]) => !about.toLowerCase().includes(x.toLowerCase()))) bad('a promise nobody made');
+  if (!ours && PAYS.test(t.say)) bad('the seller doesn’t pay');
   if (REAL.test(t.say)) bad('a real name');
   return t;
 }
