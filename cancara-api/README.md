@@ -65,7 +65,7 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Code decides what is kept.** A find is dropped unless its quote is on the page word for word, every figure is in that quote, and it promises nothing.
 - **Two ways to run it, set by `NIGHT_TEAM`.** `off` uses Gemini alone. `on` uses a scout model and a checker from another company, through OpenRouter, and needs `OPENROUTER_API_KEY`.
 - **OpenRouter requests** go only to companies that neither train on nor keep what is sent (`data_collection: deny`, `zdr: true`), and never above `TEAM_MAX_IN` and `TEAM_MAX_OUT`.
-- **Cost:** a page is sent to a model only when its words, the models or the rules have changed. `NIGHT_BUDGET` stops a day’s spending, in dollars, though the page being read when it is reached is finished first. Also set a monthly cap on the key itself.
+- **Cost:** a page is sent to a model only when its words, the models or the rules have changed. `NIGHT_BUDGET` stops a run’s spending, in dollars, though the page being read when it is reached is finished first. `NIGHT_RUNS` is the most runs in a day: a second one starts only when the models or rules have changed. Also set a monthly cap on the key itself.
 - **If a page can't be read,** its last finds are shown for up to seven days, each with the date it was read.
 - **After changing the instructions or the checks,** raise `RULES` in `src/nightly.js`, so that every page is read afresh.
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.

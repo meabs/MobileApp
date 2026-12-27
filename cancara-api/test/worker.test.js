@@ -784,7 +784,7 @@ test('finds: the team asks only companies that keep nothing, a second model chec
   }
   assert.match(sent[2].messages[1].content, /refused[\s\S]*Second: the title or summary has a figure/);
   assert.deepEqual(r.finds.map((f) => f.title), ['Warm Home Discount']);
-  assert.deepEqual(r.dropped, [{ why: 'checker', title: 'Second' }]);
+  assert.deepEqual(r.dropped, [{ why: 'checker', title: 'Second', problem: '' }]);
   assert.ok(Math.abs(spent - 0.003) < 1e-9);
   // With no cost in the answer, the most it could have been is counted.
   await scoutPage(PAGE, TEAM, { spend: (c) => { spent = c; }, fetch: async () => Response.json({ choices: [{ message: { content: '{"finds":[]}' } }] }) });

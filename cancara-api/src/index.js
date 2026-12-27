@@ -71,8 +71,8 @@ async function answer(request, env) {
     live: () => { const s = liveSetup(body, env, app); return () => livePass(s, env); },
     lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
     cheaper: () => { const find = cheaper(body, env); return async () => Response.json(await find()); },
-    // Nothing in the request is used: the answer is the same for everyone.
-    finds: () => async () => Response.json(await nightly(env).finds()),
+    // The answer is the same for everyone. "details" adds what was refused and why, for testing.
+    finds: () => async () => Response.json(await nightly(env).finds(body.details === true)),
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
   const kind = Object.hasOwn(PREFIX, area) ? area : 'written';
