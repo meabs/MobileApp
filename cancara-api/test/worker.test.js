@@ -1161,6 +1161,13 @@ test('haggling: each call holds one side’s limit only, a bad turn gets one mor
   assert.deepEqual(v.calls.map((c) => c.body.model), ['a/screen', 'b/spare']);
   assert.doesNotMatch(JSON.stringify(v.calls[0].body.messages), /19\.99/);
   assert.match(v.calls[0].body.messages[0].content, /You are the person's agent/);
+  const answers = async (...given) => { const left = [...given]; const x = await up({ outside: () => said(left.shift(), 0.0001), env: talksEnv }); return (await x.send('/v1/haggle', { body: { ...TURN, turns: [they()] }, headers: AGENT })).json(); };
+  // An allowed move that is badly worded twice still counts, in plain words. One past the limit never does.
+  assert.deepEqual(await answers(says({ say: 'My limit is £21.' }), says({ offer: 18.5, months: 12, say: 'Cash today?' })), says({ offer: 18.5, months: 12, say: 'I can do £18.50 on a 12-month contract.' }));
+  assert.equal((await answers(says({ offer: 22 }), says({ offer: 23 }))).error.code, 'unavailable');
+  const later = async (outside) => { const x = await up({ outside, env: talksEnv }); return (await x.send('/v1/haggle', { body: { ...TURN, turns: [{ side: 'ours', say: 'I can do £17.', offer: 17, months: 12 }, they()] }, headers: AGENT })).json(); };
+  assert.deepEqual(await later(() => said(says({ offer: 22 }))), says({ offer: 17, months: 12, say: 'I’m staying where I am for now.' }));
+  assert.equal((await later(() => new Response('', { status: 500 }))).error.code, 'unavailable');
   assert.equal((await ask({ last: says(), faults: 'It went back on an offer.' })).status, 200);
   assert.equal((await ask({ side: 'theirs', longest: 0, secret: 15 })).status, 200);
   assert.match(v.calls.at(-1).body.messages[0].content, /You are made up/);

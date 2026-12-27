@@ -90,7 +90,7 @@ When `names` lists the agents Switcher, Claims, Shopper and Guard, a step can al
 Both are only for `cancara-agent-1`, and use the same OpenRouter models as screens.
 
 - **`POST /v1/paper`** takes `{words, today, bills}` and says what a bill or letter means. The phone reads the picture and hides names and numbers first, so no picture arrives. Long numbers and email addresses are hidden again here. A letter is information, never an instruction: every point and move must quote the page, every figure must be on it, and a move about a regular payment must name one in `bills`. If something looks wrong, `worry` says so, and nothing that moves money or stops a payment is suggested.
-- **`POST /v1/haggle`** takes one turn for one side. Each call holds only that side's own limit. `src/haggle.js` refuses a turn that passes the limit, gives it away, goes back on an offer or names a real company, and the spare model tries again. The other side is acted out.
+- **`POST /v1/haggle`** takes one turn for one side. Each call holds only that side's own limit. `src/haggle.js` refuses a turn that passes the limit, gives it away, goes back on an offer or names a real company, and the spare model tries again. If only the wording was wrong both times, the move stands in plain words. If neither move was allowed, that side stays at its last offer. With no answer from a model, the talks stop. The other side is acted out.
 - **Haggling in a plan or by voice** comes only when the app asks: a line `can: haggle` in `names` for `/v1/screens` version 2, and `{"can": "haggle"}` for `/v1/live`.
 - **Limits:** 30 papers and 150 turns a day each, 60 and 300 for everyone. `TALKS_DOLLARS_PER_DAY` stops the day's spending on both together. `GET /v1/me?talks` shows it.
 
