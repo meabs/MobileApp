@@ -11,7 +11,7 @@ const many = (items) => ({ type: 'array', items });
 export const SHAPE = all({
   values: many(all({
     id: S, kind: of('find', 'work', 'assume'), label: S, unit: of('pounds', 'percent', 'count', 'months', 'days', 'minutes'),
-    source: of('', 'payments', 'regular', 'balances', 'goals', 'jobs', 'offers'), field: of('amount', 'old_price', 'target', 'monthly', 'minutes_away'),
+    source: of('', 'payments', 'regular', 'balances', 'goals', 'jobs', 'offers'), field: of('amount', 'old_price', 'target', 'each_month', 'minutes_away'),
     measure: of('sum', 'average', 'largest', 'smallest', 'count', 'monthly_average'), category: S, name: S, direction: of('any', 'in', 'out'), period: S,
     by: of('none', 'month', 'week', 'weekday', 'category', 'name', 'each'), formula: S, guess: N, low: N, high: N,
   })),
