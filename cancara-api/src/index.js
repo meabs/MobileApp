@@ -7,6 +7,7 @@ import { Problem } from './problem.js';
 import { shops } from './shops.js';
 
 export { Limiter } from './limiter.js';
+export { Nightly } from './nightly.js';
 
 const MAX_BODY = 256 * 1024;
 
@@ -35,12 +36,13 @@ async function readBody(request, isChat) {
 }
 
 // Spoken conversations, price searches and bill checks cost more than written answers, so each is counted apart.
-const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_', cheaper: 'BILLS_' };
+const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_', cheaper: 'BILLS_', finds: 'FINDS_' };
 const limitsOf = (env, kind) => ({
   perMinute: Number(env.PER_MINUTE),
   perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
   allPerDay: Number(env[`ALL_${PREFIX[kind]}PER_DAY`]),
 });
+const nightly = (env) => env.NIGHTLY.get(env.NIGHTLY.idFromName('everyone'));
 const limiter = (env, kind) => env.LIMITER.get(env.LIMITER.idFromName(kind));
 
 async function answer(request, env) {
@@ -56,7 +58,7 @@ async function answer(request, env) {
     const [left, liveLeft] = await Promise.all(['written', 'live'].map((kind) => limiter(env, kind).left(who, limitsOf(env, kind))));
     return Response.json({ tester: who, left, liveLeft });
   }
-  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
   if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
 
@@ -69,6 +71,8 @@ async function answer(request, env) {
     live: () => { const s = liveSetup(body, env, app); return () => livePass(s, env); },
     lookup: () => { const find = lookup(name, body, env); return async () => Response.json({ result: await find() }); },
     cheaper: () => { const find = cheaper(body, env); return async () => Response.json(await find()); },
+    // The answer is the same for everyone. "details" adds what was refused and why, for testing.
+    finds: () => async () => Response.json(await nightly(env).finds(body.details === true)),
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
   const kind = Object.hasOwn(PREFIX, area) ? area : 'written';
@@ -81,6 +85,7 @@ async function answer(request, env) {
 }
 
 export default {
+  async scheduled(_event, env) { await nightly(env).begin(); },
   async fetch(request, env) {
     const origin = request.headers.get('origin');
     const known = origin && env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).includes(origin);

@@ -38,6 +38,30 @@ test('an unknown section lists the real ones', async () => {
   await assert.rejects(make().guidance.get({ topic: 'isas', section: 'nope' }), /overview, withdrawing-your-money/);
 });
 
+test('the Council Tax discounts topic starts with living alone, and says which nations it covers', async () => {
+  const page = { ...isa, title: 'How Council Tax works', details: { parts: [{ slug: 'working-out-your-council-tax', title: 'Working out', body: '<p>Bands.</p>' }, { slug: 'who-has-to-pay', title: 'Who has to pay', body: '<p>25% off if you live on your own.</p>' }] } };
+  const guidance = createGuidance({ fetch: fakeFetch({ '/api/content/council-tax': page }).fetch });
+  const r = await guidance.get({ topic: 'council_tax_discounts' });
+  assert.match(r.text, /25% off/);
+  assert.equal(r.source_url, 'https://www.gov.uk/council-tax/who-has-to-pay');
+  assert.match(r.covers, /England and Wales.*Scotland.*Northern Ireland/);
+  assert.match(r.covers_for_you, /England and Wales.*you live in Scotland.*Northern Ireland/);
+  assert.match((await guidance.get({ topic: 'council_tax_discounts', section: 'working-out-your-council-tax' })).text, /Bands/);
+  assert.equal((await make().guidance.get({ topic: 'isas' })).covers, undefined);
+});
+
+test('a page with no sections, for applying to a council, is read whole', async () => {
+  const page = { title: 'Apply for Council Tax Reduction', document_type: 'local_transaction', public_updated_at: '2022-05-27T00:00:00Z', details: { introduction: '<p>Apply to your local council.</p>', need_to_know: '\n', more_information: '<p>There’s a different <a href="/x">scheme in Northern Ireland</a>.</p>' } };
+  const from = (p) => createGuidance({ fetch: fakeFetch({ '/api/content/apply-council-tax-reduction': p }).fetch });
+  const r = await from(page).get({ topic: 'council_tax_reduction' });
+  assert.match(r.text, /^Apply to your local council\.\n+There’s a different scheme in Northern Ireland\.$/);
+  assert.equal(r.title, 'Apply for Council Tax Reduction');
+  assert.equal(r.source_url, 'https://www.gov.uk/apply-council-tax-reduction');
+  assert.match(r.covers, /Not Northern Ireland/);
+  assert.match(r.covers_for_you, /Northern Ireland has a different scheme.*you live/);
+  await assert.rejects(from({ ...page, details: {} }).get({ topic: 'council_tax_reduction' }), /changed how this page is laid out/);
+});
+
 test('withdrawn pages are refused', async () => {
   const { guidance } = make({ ...isa, withdrawn_notice: { explanation: 'Old', withdrawn_at: '2025-01-01' } });
   await assert.rejects(guidance.get({ topic: 'isas' }), /withdrawn/);
@@ -59,6 +83,6 @@ test('MoneyHelper-only topics return links and no copied text', async () => {
 test('every topic leads somewhere official', () => {
   for (const [id, t] of Object.entries(TOPICS)) {
     assert.ok(t.govuk || t.links?.length, id);
-    for (const l of t.links ?? []) assert.match(l.url, /^https:\/\/www\.(moneyhelper\.org\.uk|fca\.org\.uk|fscs\.org\.uk)\//);
+    for (const l of t.links ?? []) assert.match(l.url, /^https:\/\/www\.(moneyhelper\.org\.uk|gov\.uk|fca\.org\.uk|fscs\.org\.uk)\//);
   }
 });
