@@ -935,10 +935,18 @@ test('screens: everyday banking is only proposed when the app asks for version 2
   // With a step, nothing else is needed. The app asks for a name or an amount that is missing.
   for (const steps of [[step2()], [step2({ name: '', formula: '' })], [step2({ tool: 'move', name: 'Current account', from: 'Rainy day' })], [step2({ when: '2027-01-01', every: 'month', note: 'Rent' })],
     [step2({ tool: 'set', setting: 'frozen', name: '' }), step2({ tool: 'replace', name: '' })]]) assert.deepEqual(checkPlan(plan2({ steps }), 2), plan2({ steps }));
-  const found = plan2({ values: [{ ...value({ by: 'each' }), about: 39 }], widgets: [widget({ kind: 'list' })] });
+  const widget2 = (more) => widget({ what: '', where: '', ...more });
+  const found = plan2({ values: [{ ...value({ by: 'each', source: 'rewards', unit: 'percent' }), about: 39 }], widgets: [widget2({ kind: 'list' })] });
+  // A place to find: any kind, in any town or none, and nothing said about what is there.
+  const place = (more) => plan2({ steps: [], widgets: [widget2({ kind: 'nearby', values: [], what: 'coffee shop', where: 'Chester', ...more })] });
+  for (const p of [place(), place({ what: 'bike repair', where: '' })]) assert.deepEqual(checkPlan(p, 2), p);
+  assert.deepEqual(checkPlan(place({ text: 'The best is Bean There' }), 2), place());
+  assert.deepEqual(checkPlan(plan2({ widgets: [widget2({ kind: 'note', what: 'pub', where: 'Leeds' })] }), 2).widgets[0], widget2({ kind: 'note' }));
   assert.deepEqual(checkPlan(found, 2), found);
   const wrong = { nothing: plan2({ steps: [] }), day: plan2({ steps: [step2({ when: 'Friday' })] }), link: plan2({ steps: [step2({ note: 'https://bad.example' })] }), markup: plan2({ steps: [step2({ from: '<b>' })] }),
-    setting: plan2({ steps: [step2({ setting: 'pin' })] }), every: plan2({ steps: [step2({ every: 'hour' })] }), 'an old plan': plan() };
+    setting: plan2({ steps: [step2({ setting: 'pin' })] }), every: plan2({ steps: [step2({ every: 'hour' })] }), 'an old plan': plan(), 'no kind of place': place({ what: ' ' }), 'a long place': place({ what: 'x'.repeat(41) }), 'a link for a town': place({ where: 'www.bad.example' }),
+    'the old offers': plan2({ values: [{ ...value({ source: 'offers' }), about: 0 }] }), 'minutes away': plan2({ values: [{ ...value({ field: 'minutes_away' }), about: 0 }] }) };
+  assert.ok(checkPlan(plan({ values: [value({ source: 'offers', field: 'minutes_away', unit: 'minutes' })] }))); // still there for the first build
   for (const [name, p] of Object.entries(wrong)) assert.throws(() => checkPlan(p, 2), /^Error: plan: /, name);
   assert.throws(() => checkPlan(plan2()), /^Error: plan: /); // the first build never gets one
 
