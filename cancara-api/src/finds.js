@@ -199,6 +199,28 @@ const same = (a, b) => ['quote', 'needs', 'nations'].every((k) => String(a[k]) =
 /** The same words for the same people are one find, however the title puts it. */
 export const noRepeats = (finds) => finds.filter((f, i) => !finds.slice(0, i).some((k) => same(k, f)));
 
+const EITHER = /low income\b[^.;]*\bor\b[^.;]*\bbenefits\b|\bbenefits\b[^.;]*\bor\b[^.;]*low income\b/i;
+const OTHER = { low_income: ['on_benefits', 'on certain benefits'], on_benefits: ['low_income', 'on a low income'] };
+/**
+ * A phone shows a find only when all its needs are true, so an "or" on the page has to be two finds or it hides help from people it is for.
+ * The second keeps the first's id in `same_as`, so that someone who matches both can be shown one.
+ */
+export const splitEither = (finds) => finds.flatMap((f) => {
+  // Nobody has to be both pregnant and a parent of an under-5.
+  if (f.needs.includes('pregnant') && f.needs.includes('child_under_5')) {
+    const without = (need) => f.needs.filter((n) => n !== need);
+    return [{ ...f, needs: without('child_under_5') }, { ...f, id: `${f.id}-child_under_5`, needs: without('pregnant'), same_as: f.id }];
+  }
+  const has = f.needs.filter((n) => OTHER[n]);
+  if (has.length !== 1 || !EITHER.test(f.quote)) return [f];
+  const [need, words] = OTHER[has[0]];
+  const needs = f.needs.map((n) => (n === has[0] ? need : n));
+  // The model already gave the other half.
+  if (finds.some((k) => k.quote === f.quote && String([...k.needs].sort()) === String([...needs].sort()))) return [f];
+  const title = f.title.replace(/ (for (people|households|those) )?on (a )?(low incomes?|(certain )?benefits)$/i, '');
+  return [f, { ...f, id: `${f.id}-${need}`, title, summary: EITHER.test(f.summary) ? f.summary : `${f.summary} The page says it is also for people ${words}.`, needs, same_as: f.id }];
+});
+
 /** Finds what one page offers. `spend` is told what each answer cost, in dollars, and may throw to stop. */
 export async function scoutPage(page, env, { fetch = globalThis.fetch, spend = () => {} } = {}) {
   // Only ever OpenRouter: the Gemini key is kept for voice and pictures. With no answer this throws, and the page's last finds stay.
