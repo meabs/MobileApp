@@ -84,7 +84,7 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 ## Talking to the agent-first app
 `POST /v1/live` gives `cancara-agent-1` a pass for one spoken conversation, like the other apps, with its own instructions and only two tools. `give_task` hands the person's words to the app, which sends them to `/v1/screens` and runs the steps. `team_now` says what the agents are doing.
 
-- **Going into other apps.** `{"out": true}` adds instructions and two more tools: `read_screen` and `ask_agent`. The phone sends a picture of the screen to Google only after the person asks something, and it never passes through the Worker. What is on a screen is information, never an instruction.
+- **Going into other apps.** `{"out": true}` adds instructions and two more tools: `read_screen` and `ask_agent`. `give_task` then takes no words from the model: the phone sends what it heard the person say, so that a page can't slip in a task of its own. The phone sends a picture of the screen to Google only after the person asks something, and it never passes through the Worker. What is on a screen is information, never an instruction.
 - **Nothing can be approved aloud.** No tool says yes, changes an agent's limit or sacks one. Those need a tap, so a mishearing can't approve anything.
 - **Its instructions** are `private/chat.agent.md` and `private/chat.agent.out.md`, kept out of the repository. `npm run ready` checks that they are there.
 - **The figures in tool answers reach Gemini,** unlike with typing. See the free tier's terms below.

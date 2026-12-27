@@ -164,8 +164,9 @@ test('the agent-first app can talk, but its voice can only pass on a task or ask
   // Going into other apps adds two tools and more instructions, and still nothing that approves.
   await v.send('/v1/live', { body: { out: true, handle: 'h2' }, headers });
   const out = v.calls[1].body.bidiGenerateContentSetup;
-  assert.deepEqual(out.tools, [{ functionDeclarations: [...AGENT_TOOLS, ...AGENT_OUT_TOOLS] }]);
-  assert.deepEqual(AGENT_OUT_TOOLS.map((t) => t.name), ['read_screen', 'ask_agent']);
+  assert.deepEqual(out.tools, [{ functionDeclarations: AGENT_OUT_TOOLS }]);
+  assert.deepEqual(AGENT_OUT_TOOLS.map((t) => t.name), ['give_task', 'team_now', 'read_screen', 'ask_agent']);
+  assert.deepEqual(AGENT_OUT_TOOLS[0].parametersJsonSchema.properties, {}); // so no words from a screen can become a task
   assert.deepEqual(out.sessionResumption, { handle: 'h2' });
   assert.ok(out.systemInstruction.parts[0].text.length > setup.systemInstruction.parts[0].text.length);
   await v.send('/v1/live', { body: { out: false, handle: 'h1' }, headers });

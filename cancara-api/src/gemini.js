@@ -28,7 +28,7 @@ const system = (text) => ({ parts: [{ text }] });
 const tools = (env, app) => [{ functionDeclarations: toolsFor(env, app) }];
 /** What a spoken conversation is: its instructions and tools. `out` is the agent-first app going with the person into other apps. */
 const voice = (env, app, out) => (app === 'agent'
-  ? { says: `${AGENT_VOICE.trim()}${out ? `\n\n${AGENT_OUT.trim()}` : ''}`, tools: [{ functionDeclarations: out ? [...AGENT_TOOLS, ...AGENT_OUT_TOOLS] : AGENT_TOOLS }] }
+  ? { says: `${AGENT_VOICE.trim()}${out ? `\n\n${AGENT_OUT.trim()}` : ''}`, tools: [{ functionDeclarations: out ? AGENT_OUT_TOOLS : AGENT_TOOLS }] }
   : { says: persona(env, app), tools: tools(env, app) });
 const IPHONE_ONLY = `
 
