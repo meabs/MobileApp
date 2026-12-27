@@ -71,6 +71,15 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **After changing the instructions or the checks,** raise `RULES` in `src/nightly.js`, so that every page is read afresh.
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
+## Screens made from a question
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, and is the only route that app can use apart from signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, and which approved widgets show them. The app does the sums.
+
+- **What is sent:** the question, the date and which names exist in the made-up bank. `names` is refused if it holds an amount. Everything goes in as one piece of JSON, marked as information.
+- **What comes back** is rebuilt from the approved parts in `src/plan.js`. A plan with an unknown widget, agent or formula, or with a link in its words, is refused, and the spare model is asked.
+- **Second try:** the app checks that a plan works with its data. If not, it sends `plan` and `faults` back once. That counts as another request.
+- **Limits:** 60 a day each, 150 for everyone. `SCREENS_DOLLARS_PER_DAY` stops the day's spending: the most an answer could cost is set aside before the model is asked.
+- **OpenRouter only,** never the Gemini key, with companies that neither keep nor train on what is sent. Nothing is logged.
+
 ## Before UK testers use it
 - **Turn on billing for the Gemini key.** [Google's terms](https://ai.google.dev/gemini-api/terms) allow only the paid service for apps offered to people in the UK, the EEA or Switzerland, and need users to be 18 or over. On the free tier Google can use what is sent to improve its products, and people may read it, so send made-up data only.
 - Set a monthly spend cap in AI Studio under Spend.

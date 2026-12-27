@@ -18,6 +18,8 @@
     "CLIENT_ID": "cancara-poc-1",
     // The iPhone app has its own, so that it gets the instructions and tools that match what it can do.
     "IPHONE_CLIENT_ID": "cancara-ios-1",
+    // The agent-first app, which has only /v1/screens.
+    "AGENT_CLIENT_ID": "cancara-agent-1",
     // In order of preference. The next answers when one is overloaded.
     "TEXT_MODELS": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
     "LIVE_MODEL": "gemini-3.8-live",
@@ -45,11 +47,16 @@
     // The overnight check: a scout and a checker, through OpenRouter only.
     "SCOUT_MODELS": "anthropic/claude-haiku-5.5",
     "CHECK_MODELS": "openai/gpt-6-luna",
-    // The most to pay, in dollars: for a million tokens in and out, and for one night.
+    // The most to pay OpenRouter, in dollars: for a million tokens in and out, and for one night.
     "TEAM_MAX_IN": "0.15",
     "TEAM_MAX_OUT": "0.75",
     "NIGHT_BUDGET": "0.024",
     "NIGHT_RUNS": "1",
+    // Screens made from a question, through OpenRouter only. The last is where a day's spending stops, in dollars.
+    "SCREEN_MODELS": "anthropic/claude-haiku-5.5,openai/gpt-6-luna",
+    "SCREENS_PER_DAY": "60",
+    "ALL_SCREENS_PER_DAY": "150",
+    "SCREENS_DOLLARS_PER_DAY": "0.15",
     "LIVE_PER_DAY": "30",
     "ALL_LIVE_PER_DAY": "100"
   }
@@ -57,6 +64,6 @@
   // For the test bank: TRUELAYER_CLIENT_ID and TRUELAYER_CLIENT_SECRET from a sandbox app, and BANK_SEAL, any long random text.
   // Without all three, /v1/banks/ answers 404.
   // For price search: SHOP_SEARCH_KEY, a Brave Search API key (api-dashboard.search.brave.com). Without it, /v1/shops answers 404.
-  // For the overnight team: OPENROUTER_API_KEY. Without it, the overnight check uses Gemini alone.
+  // For the overnight check and screens: OPENROUTER_API_KEY. Without it, the check keeps its last finds and /v1/screens answers 503.
   // They are not listed under "secrets" here, because wrangler dev then ignores any that are not in the list.
 }

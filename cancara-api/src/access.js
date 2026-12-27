@@ -20,6 +20,7 @@ const about = (name, code) => text(`pass|${name}|${code}`);
 export function checkClient(request, env) {
   const id = request.headers.get('x-cancara-client');
   if (id && id === env.IPHONE_CLIENT_ID) return 'iphone';
+  if (id && id === env.AGENT_CLIENT_ID) return 'agent';
   if (id && id === env.CLIENT_ID) return 'first';
   throw new Problem(401, 'not_allowed', 'This API is only for the Cancara app.');
 }

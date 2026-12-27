@@ -4,6 +4,7 @@ import { cheaper } from './bills.js';
 import { chatRequest, jobRequest, livePass, liveSetup, pictureSize, ROOM_FOR_PICTURE, write } from './gemini.js';
 import { lookup } from './lookup.js';
 import { Problem } from './problem.js';
+import { screens } from './screens.js';
 import { shops } from './shops.js';
 
 export { Limiter } from './limiter.js';
@@ -36,7 +37,7 @@ async function readBody(request, isChat) {
 }
 
 // Spoken conversations, price searches and bill checks cost more than written answers, so each is counted apart.
-const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_', cheaper: 'BILLS_', finds: 'FINDS_' };
+const PREFIX = { written: '', live: 'LIVE_', shops: 'SHOPS_', cheaper: 'BILLS_', finds: 'FINDS_', screens: 'SCREENS_' };
 const limitsOf = (env, kind) => ({
   perMinute: Number(env.PER_MINUTE),
   perDay: Number(env[`${PREFIX[kind]}PER_DAY`]),
@@ -58,10 +59,11 @@ async function answer(request, env) {
     const [left, liveLeft] = await Promise.all(['written', 'live'].map((kind) => limiter(env, kind).left(who, limitsOf(env, kind))));
     return Response.json({ tester: who, left, liveLeft });
   }
-  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  const [, area, name] = /^\/v1\/(chat|live|jobs|lookup|banks|shops|cheaper|finds|screens)(?:\/(\w+))?$/.exec(pathname) ?? [];
   const named = area === 'jobs' || area === 'lookup' || area === 'banks';
-  if (request.method !== 'POST' || !area || named !== Boolean(name)) throw new Problem(404, 'not_found', 'There is nothing here.');
+  if (request.method !== 'POST' || !area || named !== Boolean(name) || (app === 'agent') !== (area === 'screens')) throw new Problem(404, 'not_found', 'There is nothing here.');
 
+  // The agent-first app has only its own route, as the others' instructions and tools are not for it.
   // Everything is checked before the allowance is used, so a malformed request costs nothing.
   const body = await readBody(request, area === 'chat');
   const run = await {
@@ -73,6 +75,7 @@ async function answer(request, env) {
     cheaper: () => { const find = cheaper(body, env); return async () => Response.json(await find()); },
     // The answer is the same for everyone. "details" adds what was refused and why, for testing.
     finds: () => async () => Response.json(await nightly(env).finds(body.details === true)),
+    screens: () => { const plan = screens(body, env, limiter(env, 'screens')); return async () => Response.json(await plan()); },
     shops: () => { const find = shops(body, env); return async () => Response.json(await find()); },
   }[area]();
   const kind = Object.hasOwn(PREFIX, area) ? area : 'written';
