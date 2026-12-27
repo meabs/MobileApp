@@ -72,7 +72,9 @@ At 03:00 UTC the Worker reads 22 GOV.UK pages and lists the support, discounts a
 - **Left out on purpose:** train delays and Ofcom's list, as those pages are not on GOV.UK, and anything about bereavement.
 
 ## Screens made from a question
-`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live` and signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must. No step can pay anyone.
+`POST /v1/screens` is for the agent-first app, `cancara-agent-1`, which can use only this, `/v1/live` and signing in. It takes `{question, today, names, plan?, faults?}` and returns `{plan}`: which figures to look up, which approved widgets show them, and up to six steps that say which agent does what. The app does the sums, checks each step against that agent's limits and asks the person when it must.
+
+With `version: 2` in the request, a step can also propose everyday banking: a payment, a move between accounts, a request for money, a new amount for a regular payment, a card setting or a new card. The app finds the person in its made-up bank, refuses a name or amount that wasn't asked for, and does nothing without a tap. Its instructions are `src/screens.2.md`. Without `version`, everything is as it was, for the first build of the app.
 
 - **What is sent:** the question, the date and which names exist in the made-up bank. `names` is refused if it holds an amount. Everything goes in as one piece of JSON, marked as information.
 - **What comes back** is rebuilt from the approved parts in `src/plan.js`. A plan with an unknown widget, agent or formula, or with a link in its words, is refused, and the spare model is asked.
